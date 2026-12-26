@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "ТЕМП",
+    "slug": "temp-cycle",
+    "version": "1.0.0",
+    "userInterfaceStyle": "dark",
+    "ios": { "bundleIdentifier": "ru.temp.cycle" },
+    "android": { "package": "ru.temp.cycle" }
+  }
+}
