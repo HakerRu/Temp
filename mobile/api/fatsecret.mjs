@@ -31,7 +31,7 @@ export function provider(env = process.env, send = fetch) {
       signature_method: "HMAC-SHA1",
       hash_function: (s, k) => createHmac("sha1", k).update(s).digest("base64"),
     });
-  const status = { catalog: !!(id && secret), oauth: !!oauth };
+  const status = { catalog: !!oauth || !!(id && secret), oauth: !!oauth };
   let token,
     expiry = 0;
   async function sendRequest(url, data, authorization, method = "POST") {
@@ -64,6 +64,11 @@ export function provider(env = process.env, send = fetch) {
       check(url.startsWith(auth), "Неверный ответ FatSecret", 502);
       json = Object.fromEntries(new URLSearchParams(raw));
     }
+    check(
+      String(json.error?.code) !== "21",
+      "FatSecret отклонил IP сервера. Проверьте IP Restrictions в кабинете разработчика (код 21).",
+      502,
+    );
     check(
       !json.error,
       "Ошибка FatSecret · " + (json.error?.code || "проверьте доступ"),
@@ -103,7 +108,12 @@ export function provider(env = process.env, send = fetch) {
   }
   async function api(method, params, linked) {
     const data = { method, format: "json", ...params };
-    if (linked) return signed(rest, data, linked);
+    // Public catalog reads use the application's credentials, never a member's token.
+    if (method !== "foods.search" && method !== "food.get.v6") {
+      check(linked, "Подключите FatSecret");
+      return signed(rest, data, linked);
+    }
+    if (oauth) return signed(rest, data);
     check(status.catalog, "Добавьте Client ID и Secret в mobile/.env");
     if (Date.now() > expiry) {
       const result = await sendRequest(
@@ -166,9 +176,7 @@ export function provider(env = process.env, send = fetch) {
         }));
       }
       case "food":
-        return status.catalog
-          ? products.portions(number(p.food))
-          : lookup(number(p.food), linked);
+        return products.portions(number(p.food));
       case "star":
         return call(p.remove ? "food.delete_favorite" : "food.add_favorite", {
           food_id: number(p.food),
@@ -221,8 +229,8 @@ export function provider(env = process.env, send = fetch) {
         check(false);
     }
   }
-  async function lookup(food_id, linked) {
-    const r = await api("food.get.v6", { food_id }, linked);
+  async function lookup(food_id) {
+    const r = await api("food.get.v6", { food_id });
     return array(r.food?.servings?.serving).map((x) => ({
       serving: String(x.serving_id),
       product: r.food.food_name,

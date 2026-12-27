@@ -13,9 +13,9 @@ const env = {
   FATSECRET_CONSUMER_KEY: "consumer",
   FATSECRET_SHARED_SECRET: "fake",
 };
-function fixture() {
+function fixture(credentials = env) {
   const calls = [];
-  const fs = provider(env, async (url, params) => {
+  const fs = provider(credentials, async (url, params) => {
     const body = Object.fromEntries(params.body ?? new URL(url).searchParams);
     body.verb = params.method;
     calls.push(body);
@@ -160,7 +160,7 @@ test("Без ключей и при ошибке API нет ложного по�
     }),
   );
 });
-test("Порция через Client ID без привязки дневника: только идентификаторы и количество в БД", () =>
+test("Порция из каталога без привязки дневника: только идентификаторы и количество в БД", () =>
   withDb(async (c, t, calls, db) => {
     const data = { food: "1", serving: "7", qty: 2, meal: 0 };
     const a = await c("portion", data);
@@ -208,3 +208,52 @@ test("Шаблоны редактируются отдельно, их доба�
     await assert.rejects(c("goals", { goals: [2000, 110, 80, 0, 2100, 7000] }));
     await assert.rejects(c("save", { ...food, m: [-1, 2, 3, 4] }));
   }));
+test("Публичный поиск и порции используют OAuth 1.0 без токена дневника, в том числе при наличии обеих пар ключей", async () => {
+  for (const credentials of [
+    env,
+    { FATSECRET_CONSUMER_KEY: "consumer", FATSECRET_SHARED_SECRET: "fake" },
+  ]) {
+    const { fs, calls } = fixture(credentials);
+    assert.equal(fs.status.catalog, true);
+    await fs.run({ op: "search", term: "Banana", day });
+    await fs.run({ op: "food", food: "1", day });
+    await fs.run(
+      { op: "search", term: "Banana", day },
+      { key: "member", secret: "mock" },
+    );
+    assert.deepEqual(
+      calls.map((x) => x.method),
+      ["foods.search", "food.get.v6", "foods.search"],
+    );
+    for (const call of calls) {
+      assert.equal(call.oauth_consumer_key, "consumer");
+      assert.ok(call.oauth_signature);
+      assert.equal(call.oauth_token, undefined);
+    }
+    await assert.rejects(fs.run({ op: "sync", day }));
+  }
+});
+test("При единственной паре OAuth 2.0 каталог использует один токен, ошибка IP объясняется", async () => {
+  const credentials = {
+    FATSECRET_CLIENT_ID: "test",
+    FATSECRET_CLIENT_SECRET: "fixture",
+  };
+  const { fs, calls } = fixture(credentials);
+  await fs.run({ op: "search", term: "Banana", day });
+  await fs.run({ op: "food", food: "1", day });
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].grant_type, "client_credentials");
+  assert.equal(calls[1].method, "foods.search");
+  assert.equal(calls[2].method, "food.get.v6");
+  const denied = provider(credentials, async (url) =>
+    Response.json(
+      url.endsWith("/token")
+        ? { access_token: "test", expires_in: 3600 }
+        : { error: { code: 21 } },
+    ),
+  );
+  await assert.rejects(
+    denied.run({ op: "search", term: "Banana", day }),
+    /IP Restrictions/,
+  );
+});
