@@ -21,13 +21,15 @@ const fs = provider(
   async (url, params) => {
     if (url.endsWith("/token"))
       return Response.json({ access_token: "test", expires_in: 3600 });
-    if (params.body.get("method") === "foods.search")
+    if (params.body.get("method") === "foods.search") {
+      assert.equal(params.body.get("search_expression"), "apple");
       return Response.json({
-        foods: { food: { food_id: "1", food_name: "Test Apple" } },
+        foods: { food: { food_id: "1", food_name: "Apple" } },
       });
+    }
     return Response.json({
       food: {
-        food_name: "Test Apple",
+        food_name: "Apple",
         servings: {
           serving: [
             {
@@ -127,6 +129,7 @@ try {
   await click("В блюда без записи в дневник");
   await click("＋ Добавить еду");
   for (const name of ["Недавние", "Частые", "Блюда"]) {
+    if (name === "Частые") await p.getByLabel("Другие разделы").click();
     await click(name);
     await visible("100 г · 340 ккал");
   }
@@ -149,9 +152,14 @@ try {
   console.log("PASS: вода, шаги, добавление, пересчёт, история, избранное");
   await click("＋ Добавить еду");
   await click("FatSecret");
-  await p.getByPlaceholder(/Продукт в FatSecret/).fill("Apple");
+  await p.getByPlaceholder(/Продукт в FatSecret/).fill("яблоко");
   await p.getByLabel("Найти").click();
-  await click("Test Apple");
+  await click("Яблоко");
+  await visible("100 г");
+  await p.getByLabel("К результатам").click();
+  await click("Яблоко");
+  await p.getByLabel("Увеличить", { exact: true }).click();
+  await visible("81");
   await fill("Количество порций", "2");
   await click("Сохранить в ТЕМП");
   await visible("108 ккал");

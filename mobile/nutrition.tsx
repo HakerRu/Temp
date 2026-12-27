@@ -1,3 +1,4 @@
+import { ProductRow, SearchTools, ProductDetail, decimal } from "./food-picker";
 import {
   History,
   Totals,
@@ -20,6 +21,7 @@ import {
   Modal,
   Platform,
   KeyboardAvoidingView,
+  Keyboard,
   Linking,
   ActivityIndicator,
 } from "react-native";
@@ -38,7 +40,11 @@ const icons = [
 ] as const;
 
 const amount = (v: string) => (v.trim() ? Number(v.replace(",", ".")) : NaN);
-type Food = {
+export type Food = {
+  brand?: string;
+  originalName?: string;
+  preview?: number[];
+  basis?: string;
   id?: string;
   name: string;
   m: number[];
@@ -108,6 +114,8 @@ export function Nutrition({
     [code, verify] = useState(""),
     [pending, authorize] = useState(false);
   const lock = useRef(false);
+  const fromSearch = useRef(false);
+  const searchVersion = useRef(0);
   async function request(op: string, body: object = {}, d = day) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 16000);
@@ -280,6 +288,7 @@ export function Nutrition({
     list = [...a.items, ...remote],
     m = sum(list);
   function edit(x: Food, mode = "Запись") {
+    fromSearch.current = panel === "Добавить еду";
     pick(x);
     serve([]);
     update([
@@ -293,10 +302,31 @@ export function Nutrition({
     pick({ ...blank(), meal: i });
     search("");
     results([]);
-    choose(0);
+    choose(a.catalog || a.connected ? 5 : 0);
+    fail("");
     show("Добавить еду");
   }
+  function changeTerm(text: string) {
+    searchVersion.current++;
+    search(text);
+    if (category === 5) results([]);
+    fail("");
+  }
+  function submit(text = term) {
+    if (category !== 5 || lock.current) return;
+    const version = ++searchVersion.current;
+    Keyboard.dismiss();
+    run(async () => {
+      if (!text.trim()) throw Error("Введите название");
+      const data = await request("search", { term: text.trim() });
+      if (searchVersion.current !== version) return;
+      results(data);
+      if (!data.length) fail("Ничего не найдено. Попробуйте другое название.");
+    });
+  }
   function tab(i: number) {
+    if (lock.current) return;
+    fail("");
     choose(i);
     results([]);
     search("");
@@ -319,6 +349,9 @@ export function Nutrition({
         : String(y.day).localeCompare(String(x.day)),
     );
   const values = fields.map(amount);
+  const canGoBack =
+    fromSearch.current && (panel === "Запись" || panel === "Моё блюдо");
+  const isProduct = !!(food.food || food.remote);
   const water = !summary ? (
     <View style={[s.card, s.row, { paddingVertical: 12 }]}>
       <Ionicons name="water-outline" size={23} color={blue} />
@@ -616,9 +649,12 @@ export function Nutrition({
                           <T>{x.name}</T>
                           <T size={12} color={dim}>
                             {x.remote || x.food
-                              ? x.qty + " порц. · FatSecret"
+                              ? decimal(x.qty ?? 1) +
+                                " порц. · " +
+                                (x.info || "FatSecret")
                               : x.grams + " г"}{" "}
-                            · Б {num(x.m[1])} Ж {num(x.m[2])} У {num(x.m[3])}
+                            · Б {decimal(x.m[1])} Ж {decimal(x.m[2])} У{" "}
+                            {decimal(x.m[3])}
                           </T>
                         </View>
                         <T>{num(x.m[0])} ккал</T>
@@ -691,26 +727,48 @@ export function Nutrition({
                 },
               ]}
             >
-              <T bold size={22}>
-                {panel}
-              </T>
+              {canGoBack && (
+                <Icon
+                  title="К результатам"
+                  name="chevron-back"
+                  on={() => {
+                    fail("");
+                    show("Добавить еду");
+                  }}
+                />
+              )}
+              <View style={{ flex: 1, paddingLeft: canGoBack ? 0 : 6, gap: 3 }}>
+                <T bold size={22}>
+                  {panel === "Запись" && isProduct ? "Порция" : panel}
+                </T>
+                {panel === "Добавить еду" && (
+                  <T size={14} color={dim}>
+                    {meals[food.meal]}
+                  </T>
+                )}
+              </View>
               <Icon
-                name="close-circle-outline"
+                name="close-circle"
+                color={dim}
                 title="Закрыть"
                 on={() => {
+                  searchVersion.current++;
                   show("");
                   fail("");
                 }}
               />
             </View>
             {busy && <ActivityIndicator color={green} />}
-            {message}
+            {message && (
+              <View style={{ paddingHorizontal: 18 }}>{message}</View>
+            )}
             <ScrollView
               key={panel}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={{
                 gap: 14,
                 padding: 18,
+                paddingTop: panel === "Добавить еду" ? 6 : 18,
                 paddingBottom: 50,
               }}
             >
@@ -891,58 +949,59 @@ export function Nutrition({
               )}
               {panel === "Добавить еду" && (
                 <>
-                  <Button
-                    title="Ввести КБЖУ вручную"
-                    on={() => edit({ ...blank(), meal: food.meal })}
+                  <SearchTools
+                    categories={categories}
+                    category={category}
+                    tab={tab}
+                    term={term}
+                    change={changeTerm}
+                    submit={() => submit()}
+                    busy={busy}
+                    manual={() => edit({ ...blank(), meal: food.meal })}
                   />
-                  <View
-                    style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}
-                  >
-                    {categories.map((x, i) => (
-                      <Pressable
-                        key={x}
-                        style={{
-                          padding: 11,
-                          backgroundColor: category === i ? green : "#25252A",
-                          borderRadius: 18,
-                        }}
-                        onPress={() => tab(i)}
-                      >
-                        <T color={category === i ? bg : "white"} size={14}>
-                          {x}
+                  {category === 5 &&
+                    (a.connected || a.catalog) &&
+                    !term &&
+                    !busy && (
+                      <>
+                        <T color={dim} size={14}>
+                          Быстрый поиск
                         </T>
-                      </Pressable>
-                    ))}
-                  </View>
-                  <View style={s.row}>
-                    <TextInput
-                      style={[s.input, { flex: 1 }]}
-                      placeholderTextColor={dim}
-                      placeholder={
-                        category === 5
-                          ? "Продукт в FatSecret"
-                          : "Поиск по названию"
-                      }
-                      value={term}
-                      onChangeText={search}
-                    />
-                    {category === 5 && (
-                      <Icon
-                        title="Найти"
-                        name="search"
-                        on={() =>
-                          run(async () => {
-                            if (!term.trim()) throw Error("Введите название");
-                            const data = await request("search", {
-                              term: term.trim(),
-                            });
-                            results(data);
-                            if (!data.length) fail("Ничего не найдено");
-                          })
-                        }
-                      />
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            flexWrap: "wrap",
+                            gap: 9,
+                          }}
+                        >
+                          {[
+                            "Банан",
+                            "Яйцо",
+                            "Творог",
+                            "Гречка",
+                            "Куриная грудка",
+                            "Яблоко",
+                          ].map((name) => (
+                            <Pressable
+                              accessibilityRole="button"
+                              key={name}
+                              onPress={() => {
+                                changeTerm(name);
+                                submit(name);
+                              }}
+                              style={{
+                                backgroundColor: "#202025",
+                                paddingHorizontal: 15,
+                                paddingVertical: 13,
+                                borderRadius: 18,
+                              }}
+                            >
+                              <T size={15}>{name}</T>
+                            </Pressable>
+                          ))}
+                        </View>
+                      </>
                     )}
-                  </View>
                   {category === 5 && !a.catalog && !a.connected && (
                     <Button
                       title="Настроить FatSecret"
@@ -962,83 +1021,86 @@ export function Nutrition({
                   {options.length + found.length === 0 && category !== 5 && (
                     <T color={dim}>Здесь пока нет продуктов</T>
                   )}
-                  {options.map((x) => (
-                    <View key={x.id} style={[s.card, s.row]}>
-                      <Pressable
-                        style={{ flex: 1 }}
-                        onPress={() =>
+                  <View>
+                    {options.map((x) => (
+                      <ProductRow
+                        key={x.id}
+                        item={x}
+                        open={() =>
                           edit({ ...x, id: undefined, meal: food.meal })
                         }
-                      >
-                        <T bold>{x.name}</T>
-                        <T color={dim}>
-                          {x.food ? x.qty + " порц." : x.grams + " г"} ·{" "}
-                          {num(x.m[0])} ккал
-                        </T>
-                      </Pressable>
-                      <Icon
-                        name={
-                          category === 4
-                            ? "create-outline"
-                            : x.favorite
-                              ? "star"
-                              : "star-outline"
-                        }
-                        title="Настроить"
-                        color={green}
-                        on={() =>
-                          category === 4
-                            ? edit(x, "Моё блюдо")
-                            : save("favorite", { id: x.id })
+                        action={
+                          <Icon
+                            name={
+                              category === 4
+                                ? "create-outline"
+                                : x.favorite
+                                  ? "star"
+                                  : "star-outline"
+                            }
+                            title="Настроить"
+                            color={green}
+                            on={() =>
+                              category === 4
+                                ? edit(x, "Моё блюдо")
+                                : save("favorite", { id: x.id })
+                            }
+                          />
                         }
                       />
-                    </View>
-                  ))}
-                  {found
-                    .filter(
-                      (x) =>
-                        category === 5 ||
-                        x.name.toLowerCase().includes(term.toLowerCase()),
-                    )
-                    .map((x) => (
-                      <View key={x.food} style={[s.card, s.row]}>
-                        <Pressable
-                          style={{ flex: 1 }}
-                          onPress={() =>
+                    ))}
+                    {found
+                      .filter(
+                        (x) =>
+                          category === 5 ||
+                          x.name.toLowerCase().includes(term.toLowerCase()),
+                      )
+                      .map((x, i) => (
+                        <ProductRow
+                          key={x.food}
+                          item={x}
+                          first={i === 0 && category === 5}
+                          open={() =>
                             run(async () => {
                               const arr: Food[] = await request("food", {
                                 food: x.food,
                               });
                               if (!arr.length) throw Error("Нет порций");
+                              const selected =
+                                arr.find(
+                                  (p) =>
+                                    p.name === x.basis ||
+                                    (p.grams &&
+                                      decimal(p.grams) + " г" === x.basis),
+                                ) ?? arr[0];
                               edit({
                                 ...x,
                                 remote: a.connected,
                                 meal: food.meal,
                                 qty: 1,
-                                serving: arr[0].serving,
-                                m: arr[0].m,
+                                serving: selected.serving,
+                                m: selected.m,
                               });
                               serve(arr);
                             })
                           }
-                        >
-                          <T bold>{x.name}</T>
-                          <T color={dim}>{x.info}</T>
-                        </Pressable>
-                        {a.connected && (
-                          <Icon
-                            name={category === 3 ? "star" : "star-outline"}
-                            title="Избранное"
-                            on={() =>
-                              save("star", {
-                                food: x.food,
-                                remove: category === 3,
-                              })
-                            }
-                          />
-                        )}
-                      </View>
-                    ))}
+                          action={
+                            a.connected && (
+                              <Icon
+                                name={category === 3 ? "star" : "star-outline"}
+                                title="Избранное"
+                                on={() =>
+                                  save("star", {
+                                    food: x.food,
+                                    remove: category === 3,
+                                  })
+                                }
+                              />
+                            )
+                          }
+                        />
+                      ))}
+                  </View>
                 </>
               )}
               {(panel === "Запись" || panel === "Моё блюдо") && (
@@ -1057,58 +1119,50 @@ export function Nutrition({
                       </Pressable>
                     ))}
                   </View>
+                  {isProduct && (
+                    <ProductDetail
+                      food={food}
+                      portions={portion}
+                      pick={(x) =>
+                        pick({ ...food, serving: x.serving, m: x.m })
+                      }
+                      value={fields[1]}
+                      change={(v) => change(1, v)}
+                      coach={coach}
+                    />
+                  )}
                   {coach ? (
-                    <>
-                      <T bold>{food.name}</T>
-                      <T>
-                        {food.remote || food.food
-                          ? food.qty + " порц."
-                          : food.grams + " г"}
-                      </T>
-                      {food.m.map((v, i) => (
-                        <T key={i}>
-                          {tags[i]} · {num(v)}
+                    isProduct ? null : (
+                      <>
+                        <T bold>{food.name}</T>
+                        <T>
+                          {food.remote || food.food
+                            ? food.qty + " порц."
+                            : food.grams + " г"}
                         </T>
-                      ))}
-                    </>
+                        {food.m.map((v, i) => (
+                          <T key={i}>
+                            {tags[i]} · {num(v)}
+                          </T>
+                        ))}
+                      </>
+                    )
                   ) : (
                     <>
-                      {food.food ? (
-                        <T bold>{food.name}</T>
-                      ) : (
-                        input(0, "Название", true)
-                      )}
-                      {food.info && <T color={dim}>{food.info}</T>}
-                      {portion.map((x) => (
-                        <Button
-                          key={x.serving}
-                          title={x.name}
-                          tone={food.serving === x.serving ? "purple" : "quiet"}
-                          on={() =>
-                            pick({ ...food, serving: x.serving, m: x.m })
-                          }
-                        />
-                      ))}
-                      {food.remote || food.food ? (
+                      {(!isProduct || (food.remote && food.id)) &&
+                        input(0, "Название", true)}
+                      {isProduct ? (
                         <>
-                          {input(1, "Количество порций")}
-                          <T>
-                            {food.m
-                              .map(
-                                (v, i) =>
-                                  tags[i] +
-                                  " " +
-                                  num((v * (values[1] || 0)) / (food.qty || 1)),
-                              )
-                              .join(" · ")}
-                          </T>
                           {food.remote ? (
                             <Button
                               title="Сохранить в FatSecret"
                               on={() =>
                                 save("write", {
                                   ...food,
-                                  name: fields[0],
+                                  name:
+                                    fields[0] === food.name
+                                      ? food.originalName || fields[0]
+                                      : fields[0],
                                   qty: values[1],
                                 })
                               }

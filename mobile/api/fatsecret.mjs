@@ -1,4 +1,5 @@
 import { catalog } from "./catalog.mjs";
+import { language } from "./food-language.mjs";
 import OAuth from "oauth-1.0a";
 import { createHmac } from "node:crypto";
 import { check } from "./actions.mjs";
@@ -16,7 +17,8 @@ const units = (v) => {
   check(Number.isFinite(v) && v > 0 && v <= 10000);
   return String(v);
 };
-export function provider(env = process.env, send = fetch) {
+export function provider(env = process.env, send = fetch, translate) {
+  const local = language(translate);
   const {
     FATSECRET_CLIENT_ID: id,
     FATSECRET_CLIENT_SECRET: secret,
@@ -166,14 +168,13 @@ export function provider(env = process.env, send = fetch) {
         const r = await call(
           method,
           p.op === "search"
-            ? { search_expression: p.term, max_results: "25" }
+            ? {
+                search_expression: await local.english(p.term),
+                max_results: "25",
+              }
             : {},
         );
-        return array(r.foods?.food).map((x) => ({
-          food: x.food_id,
-          name: x.food_name,
-          info: x.brand_name || x.food_description,
-        }));
+        return local.results(array(r.foods?.food));
       }
       case "food":
         return products.portions(number(p.food));
@@ -183,14 +184,19 @@ export function provider(env = process.env, send = fetch) {
         });
       case "sync": {
         const r = await call("food_entries.get.v2", { date });
-        return array(r.food_entries?.food_entry).map((x) => ({
+        const entries = array(r.food_entries?.food_entry);
+        const ru = await local.russian(
+          entries.flatMap((x) => [x.food_entry_name, x.serving_description]),
+        );
+        return entries.map((x) => ({
           id: x.food_entry_id,
           remote: true,
-          name: x.food_entry_name,
+          name: ru(x.food_entry_name),
+          originalName: x.food_entry_name,
           meal: Math.max(0, meals.indexOf(x.meal)),
           m: macros(x),
           qty: Number(x.number_of_units),
-          info: x.serving_description,
+          info: ru(x.serving_description),
         }));
       }
       case "month": {
@@ -231,10 +237,19 @@ export function provider(env = process.env, send = fetch) {
   }
   async function lookup(food_id) {
     const r = await api("food.get.v6", { food_id });
-    return array(r.food?.servings?.serving).map((x) => ({
+    const servings = array(r.food?.servings?.serving);
+    const ru = await local.russian([
+      r.food?.food_name,
+      ...servings.map((x) => x.serving_description),
+    ]);
+    return servings.map((x) => ({
       serving: String(x.serving_id),
-      product: r.food.food_name,
-      name: x.serving_description,
+      product: ru(r.food.food_name),
+      name: ru(x.serving_description),
+      grams:
+        x.metric_serving_unit === "g" && Number(x.metric_serving_amount) > 0
+          ? Number(x.metric_serving_amount)
+          : undefined,
       m: macros(x),
     }));
   }

@@ -1,3 +1,4 @@
+import { translate } from "./translate.mjs";
 import { action, check } from "./actions.mjs";
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -12,7 +13,7 @@ let previousEnv, fsApi;
 function fatSecret() {
   const source = existsSync(".env") ? readFileSync(".env", "utf8") : "";
   if (source !== previousEnv) {
-    fsApi = provider({ ...parseEnv(source), ...process.env });
+    fsApi = provider({ ...parseEnv(source), ...process.env }, fetch, translate);
     previousEnv = source;
   }
   return fsApi;
