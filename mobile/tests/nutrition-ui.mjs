@@ -1,5 +1,6 @@
 // Run against Metro on localhost. No requests reach the demo API or FatSecret.
 // Every write goes into a separate transaction, even if a test is interrupted.
+import { cycleFlow } from "./cycle-flow.mjs";
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -100,6 +101,7 @@ try {
     await click("Питание");
   };
   await p.goto("http://localhost:8081");
+  await cycleFlow({ db, p, click, visible, fill });
   await click("+ 250 мл");
   await visible(/0[,.]25 .*л/);
   await click(/Обновить ›/);

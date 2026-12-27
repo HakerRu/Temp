@@ -26,10 +26,20 @@ import {
   dim,
   bg,
 } from "./ui";
-import { Period, days, label, forecast } from "./cycle";
+import {
+  Period,
+  days,
+  label,
+  forecast,
+  Tracking,
+  shortDate,
+  shift,
+} from "./cycle";
+import { CycleSetup } from "./cycle-setup";
+import { useReminder } from "./reminder";
 type Item = { name: string; kg: number; sets: number; max: number };
 type Data = {
-  tracking?: { today: string; enabled: boolean; revision: number };
+  tracking?: Tracking;
   periods?: Period[];
   workout?: { due: string; id: string; title: string; exercises: Item[] };
   request?: { resolved: boolean; body: string };
@@ -38,6 +48,7 @@ type Data = {
 };
 const titles = {
   cycle: "Мой цикл",
+  setup: "Настройка цикла",
   coach: "Карточка клиента",
   settings: "Настройки",
   history: "История цикла",
@@ -102,6 +113,8 @@ function Screen({ coach }: { coach: boolean }) {
         error(out.error);
         return;
       }
+      if (op === "setup" || op === "preferences" || op === "toggle")
+        ask.current = !!out.tracking?.enabled && out.tracking.remind;
       load(out);
       if (op !== "read") error("");
       else error((e) => (e.startsWith("Нет связи") ? "" : e));
@@ -119,6 +132,18 @@ function Screen({ coach }: { coach: boolean }) {
     const tick = setInterval(() => call(), 5000);
     return () => clearInterval(tick);
   }, [page]);
+  const ask = useRef(false);
+  const next = data?.tracking?.enabled
+    ? forecast(data.periods ?? [], data.tracking.today, data.tracking.cycleDays)
+    : null;
+  const notice = useReminder(
+    coach,
+    data?.tracking?.revision,
+    !!data?.tracking?.enabled && data.tracking.remind,
+    next,
+    ask,
+    () => go("cycle"),
+  );
   if (!data)
     return (
       <View style={[s.center, { marginTop: 100 }]}>
@@ -136,7 +161,24 @@ function Screen({ coach }: { coach: boolean }) {
   const today = tracking?.today ?? "",
     last = list[0],
     active = last && last.finish === null,
-    next = forecast(list, today);
+    soon = !!next && next === shift(today, 1);
+  function configure() {
+    revision.current = tracking!.revision;
+    go("setup");
+  }
+  function toggle() {
+    if (!tracking!.enabled && !tracking!.hasPeriods) return configure();
+    revision.current = tracking!.revision;
+    call("toggle");
+  }
+  function suggest(strength: boolean) {
+    go("chat");
+    write(
+      strength
+        ? "Хочу силовую тренировку. Давай подберём упражнения?"
+        : "Давай снизим нагрузку на ближайшей тренировке?",
+    );
+  }
   function dates(p: Period, key: "start" | "finish" = "start") {
     revision.current = tracking!.revision;
     change(p);
@@ -291,28 +333,56 @@ function Screen({ coach }: { coach: boolean }) {
             open={() => go("nutrition")}
           />
         )}
-        {page === "cycle" && (
+        {page === "setup" && tracking && (
+          <CycleSetup
+            tracking={tracking}
+            previous={last}
+            notice={notice}
+            save={(body) =>
+              call("start" in body ? "setup" : "preferences", body)
+            }
+          />
+        )}
+        {page === "cycle" && tracking && (
           <>
-            {tracking?.enabled ? (
+            {!tracking.enabled ? (
+              <>
+                <Ring day={0} active={false} />
+                <Button
+                  title={
+                    tracking.hasPeriods
+                      ? "Возобновить отслеживание"
+                      : "Настроить цикл"
+                  }
+                  on={toggle}
+                />
+              </>
+            ) : !last ? (
+              <Button title="Настроить цикл" on={configure} />
+            ) : (
               <>
                 <Ring
-                  day={last ? days(today, last.start) + 1 : 0}
+                  day={days(today, last.start) + 1}
                   active={!!active}
+                  today={shortDate(today)}
+                  duration={next ? days(next, last.start) : undefined}
                 />
                 <View style={s.center}>
-                  <T color={dim} size={15}>
-                    {last
-                      ? "Начало  ·  " + label(last.start)
-                      : "Отметьте первый день менструации"}
+                  <T color={soon ? green : dim} size={16}>
+                    {soon
+                      ? "Завтра могут начаться месячные"
+                      : next
+                        ? "Следующие месячные ≈ " + shortDate(next)
+                        : "Последнее начало · " + shortDate(last.start)}
                   </T>
-                  {next && (
-                    <T color={purple} size={14}>
-                      Ориентировочно · {label(next)}
-                    </T>
+                  {!tracking.cycleDays && (
+                    <Pressable onPress={configure} style={{ padding: 8 }}>
+                      <T color={green}>Указать длину цикла</T>
+                    </Pressable>
                   )}
                 </View>
                 <Button
-                  tone="purple"
+                  tone="quiet"
                   title={active ? "Месячные закончились" : "Начались месячные"}
                   on={() =>
                     active
@@ -320,41 +390,56 @@ function Screen({ coach }: { coach: boolean }) {
                       : dates({ start: today, finish: null })
                   }
                 />
+                {session}
+                {w ? (
+                  request
+                ) : (
+                  <Button
+                    title="Попросить снизить нагрузку"
+                    on={() => suggest(false)}
+                  />
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => suggest(true)}
+                  style={[s.row, { minHeight: 46, justifyContent: "center" }]}
+                >
+                  <Ionicons name="barbell-outline" size={21} color={dim} />
+                  <T>Предложить силовую</T>
+                </Pressable>
+                <Pressable
+                  style={[
+                    s.row,
+                    {
+                      borderTopWidth: 1,
+                      borderColor: "#29292F",
+                      paddingVertical: 16,
+                      justifyContent: "space-between",
+                    },
+                  ]}
+                  onPress={() => go("history")}
+                >
+                  <T bold>История цикла</T>
+                  <Ionicons name="chevron-forward" size={19} color={dim} />
+                </Pressable>
               </>
-            ) : (
-              <View style={s.card}>
-                <Ring day={0} active={false} />
-                <T color={dim}>
-                  Отмечайте начало и конец месячных. История доступна только
-                  вам. В демо используйте вымышленные даты.
-                </T>
-                <Button
-                  tone="purple"
-                  title="Включить отслеживание"
-                  on={() => {
-                    revision.current = tracking!.revision;
-                    call("toggle");
-                  }}
-                />
-              </View>
             )}
-            {session}
-            {request}
             <View style={[s.row, { justifyContent: "center" }]}>
               <Ionicons name="lock-closed-outline" color={dim} size={15} />
               <T color={dim} size={13}>
                 Даты видны только вам
               </T>
             </View>
-            {tracking?.enabled && (
-              <Pressable
-                style={[s.card, s.row, { justifyContent: "space-between" }]}
-                onPress={() => go("history")}
-              >
-                <T bold>История цикла</T>
-                <Ionicons name="chevron-forward" size={19} color={dim} />
-              </Pressable>
-            )}
+            {!!notice &&
+              tracking.enabled &&
+              tracking.remind &&
+              Platform.OS !== "web" && (
+                <Pressable onPress={configure}>
+                  <T color={dim} size={14}>
+                    {notice}
+                  </T>
+                </Pressable>
+              )}
           </>
         )}
         {page === "coach" && (
@@ -411,21 +496,34 @@ function Screen({ coach }: { coach: boolean }) {
         )}
         {page === "settings" && (
           <>
-            <View style={s.card}>
-              <T bold>Отслеживание цикла</T>
-              <T color={dim}>
-                При отключении история сохранится. Тренеру доступны только
-                отправленные вами сообщения и запросы.
-              </T>
-              <Button
-                tone="quiet"
-                title={tracking?.enabled ? "Отключить" : "Включить"}
-                on={() => {
-                  revision.current = tracking!.revision;
-                  call("toggle");
-                }}
-              />
-            </View>
+            {tracking?.enabled && (
+              <Pressable style={[s.card, s.row]} onPress={configure}>
+                <View style={{ flex: 1, gap: 6 }}>
+                  <T bold>Длина цикла и напоминания</T>
+                  <T color={dim}>
+                    {tracking.cycleDays
+                      ? tracking.cycleDays + " дн."
+                      : "Указать длину"}{" "}
+                    · {tracking.remind ? "Накануне в 09:00" : "Без напоминаний"}
+                  </T>
+                  {!!notice && tracking.remind && (
+                    <T color={dim} size={14}>
+                      {notice}
+                    </T>
+                  )}
+                </View>
+                <Ionicons name="chevron-forward" size={19} color={dim} />
+              </Pressable>
+            )}
+            <Button
+              tone="quiet"
+              title={
+                tracking?.enabled
+                  ? "Отключить отслеживание"
+                  : "Включить отслеживание"
+              }
+              on={toggle}
+            />
             <Button
               tone="red"
               title="Удалить всю историю"
@@ -456,10 +554,6 @@ function Screen({ coach }: { coach: boolean }) {
                 </T>
               </Pressable>
             ))}
-            <T color={dim}>
-              Прогноз появится после трёх полных циклов с близкой
-              продолжительностью. Это примерная дата.
-            </T>
           </>
         )}
         {page === "edit" && (

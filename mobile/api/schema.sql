@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS messages(
 CREATE TABLE IF NOT EXISTS tracking(
  athlete uuid PRIMARY KEY REFERENCES members ON DELETE CASCADE,
  enabled boolean DEFAULT false, revision integer DEFAULT 0);
+ALTER TABLE tracking ADD COLUMN IF NOT EXISTS cycle_days integer CHECK (cycle_days BETWEEN 2 AND 365);
+ALTER TABLE tracking ADD COLUMN IF NOT EXISTS remind boolean NOT NULL DEFAULT true;
 CREATE TABLE IF NOT EXISTS periods(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), athlete uuid NOT NULL REFERENCES tracking ON DELETE CASCADE,
  start date NOT NULL, finish date, CHECK(finish>=start), UNIQUE(athlete,start));

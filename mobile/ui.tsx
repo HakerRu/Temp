@@ -118,7 +118,17 @@ export function Icon({
     </Pressable>
   );
 }
-export function Ring({ day, active }: { day: number; active: boolean }) {
+export function Ring({
+  day,
+  active,
+  duration,
+  today,
+}: {
+  day: number;
+  active: boolean;
+  duration?: number;
+  today?: string;
+}) {
   return (
     <View
       style={{
@@ -142,7 +152,10 @@ export function Ring({ day, active }: { day: number; active: boolean }) {
         >
           <View
             style={{
-              backgroundColor: i < day ? purple : "#393940",
+              backgroundColor:
+                duration && i < Math.max(1, Math.round((32 * day) / duration))
+                  ? purple
+                  : "#393940",
               width: 5,
               height: 17,
               borderRadius: 4,
@@ -151,10 +164,10 @@ export function Ring({ day, active }: { day: number; active: boolean }) {
         </View>
       ))}
       <T size={day ? 31 : 24} bold>
-        {day ? day + "-й день" : "Мой цикл"}
+        {day ? "День " + day : "Мой цикл"}
       </T>
       <T color={day ? purple : dim} size={15}>
-        {active ? "Менструация" : day ? "День цикла" : "Нет записей"}
+        {active ? "Менструация" : day ? today : "Нет записей"}
       </T>
     </View>
   );
@@ -162,10 +175,12 @@ export function Ring({ day, active }: { day: number; active: boolean }) {
 export function Calendar({
   value,
   today,
+  min,
   on,
 }: {
   value: string;
   today: string;
+  min?: string;
   on: (v: string) => void;
 }) {
   const [month, set] = React.useState(value.slice(0, 7) + "-01");
@@ -200,8 +215,8 @@ export function Calendar({
           return (
             <Pressable
               key={i}
-              disabled={!inside || d > today}
-              accessibilityLabel={label(d)}
+              disabled={!inside || d > today || (!!min && d < min)}
+              accessibilityLabel={inside ? label(d) : undefined}
               onPress={() => on(d)}
               style={{
                 width: "14.28%",
@@ -216,7 +231,7 @@ export function Calendar({
                 color={
                   d === value
                     ? bg
-                    : d > today
+                    : d > today || (min && d < min)
                       ? "#62626B"
                       : d === today
                         ? green

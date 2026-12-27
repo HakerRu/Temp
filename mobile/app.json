@@ -17,6 +17,7 @@
       ]
     },
     "plugins": [
+      "expo-notifications",
       [
         "expo-sensors",
         {
