@@ -4,7 +4,40 @@
     "slug": "temp-cycle",
     "version": "1.0.0",
     "userInterfaceStyle": "dark",
-    "ios": { "bundleIdentifier": "ru.temp.cycle" },
-    "android": { "package": "ru.temp.cycle" }
+    "ios": {
+      "bundleIdentifier": "ru.temp.cycle"
+    },
+    "android": {
+      "package": "ru.temp.cycle",
+      "permissions": [
+        "android.permission.health.READ_STEPS"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "ТЕМП показывает пройденные за сегодня шаги."
+        }
+      ],
+      [
+        "@kingstinct/react-native-healthkit",
+        {
+          "background": false,
+          "NSHealthUpdateUsageDescription": false,
+          "NSHealthShareUsageDescription": "ТЕМП запрашивает только количество шагов за сегодня."
+        }
+      ],
+      "react-native-health-connect",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
+        }
+      ],
+      "./withIosScene.js"
+    ]
   }
 }

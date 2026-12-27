@@ -29,3 +29,25 @@ ALTER TABLE workouts ADD COLUMN IF NOT EXISTS results jsonb;
 INSERT INTO workouts(athlete,title,due,exercises,phase,results)
 SELECT athlete,'Ноги и ягодицы',current_date-2,exercises,'done',exercises FROM workouts
 WHERE due=current_date AND phase='planned' ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS nutrition (
+ athlete uuid PRIMARY KEY REFERENCES members ON DELETE CASCADE,
+ goals jsonb NOT NULL DEFAULT '[2300,140,80,255,2500,8000]',
+ shared boolean NOT NULL DEFAULT false,
+ pending jsonb, linked jsonb
+);
+CREATE TABLE IF NOT EXISTS diary (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ athlete uuid NOT NULL REFERENCES nutrition ON DELETE CASCADE,
+ day date, meal int CHECK(meal BETWEEN 0 AND 3), name text NOT NULL,
+ macros jsonb NOT NULL, grams numeric NOT NULL, favorite boolean NOT NULL DEFAULT false,
+ created timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS diary_days ON diary(athlete,day);
+CREATE TABLE IF NOT EXISTS counters (
+ athlete uuid REFERENCES nutrition ON DELETE CASCADE, day date,
+ water int NOT NULL DEFAULT 0, steps int NOT NULL DEFAULT 0, PRIMARY KEY(athlete,day)
+);
+-- Only user choices and provider identifiers persist for catalog portions.
+ALTER TABLE diary ADD COLUMN IF NOT EXISTS food_id text;
+ALTER TABLE diary ADD COLUMN IF NOT EXISTS serving_id text;
+ALTER TABLE diary ADD COLUMN IF NOT EXISTS units numeric;

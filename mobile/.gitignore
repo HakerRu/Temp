@@ -3,3 +3,7 @@
 node_modules/
 .expo/
 dist/
+!.env.example
+
+/ios/
+/android/

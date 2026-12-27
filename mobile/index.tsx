@@ -1,3 +1,4 @@
+import { Nutrition } from "./nutrition";
 import React, { useEffect, useState, useRef } from "react";
 import { registerRootComponent } from "expo";
 import {
@@ -29,7 +30,7 @@ type Item = { name: string; kg: number; sets: number; max: number };
 type Data = {
   tracking?: { today: string; enabled: boolean; revision: number };
   periods?: Period[];
-  workout?: { id: string; title: string; exercises: Item[] };
+  workout?: { due: string; id: string; title: string; exercises: Item[] };
   request?: { resolved: boolean; body: string };
   previous?: { due: string; total: number; done: number };
   messages: { body: string; mine: boolean }[];
@@ -45,13 +46,14 @@ const titles = {
   chat: "Сообщения",
   wipe: "Удалить историю?",
   delete: "Удалить запись?",
-  schedule: "Расписание",
+  schedule: "Сегодня",
+  nutrition: "Питание",
   profile: "Профиль",
 };
 type Page = keyof typeof titles;
 function Screen({ coach }: { coach: boolean }) {
   const home = coach ? "coach" : "cycle";
-  const [page, set] = useState<Page>(home),
+  const [page, set] = useState<Page>(coach ? home : "schedule"),
     [data, load] = useState<Data>(),
     [err, error] = useState(""),
     [busy, wait] = useState(false);
@@ -246,26 +248,28 @@ function Screen({ coach }: { coach: boolean }) {
       style={{ flex: 1 }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <View
-        style={[
-          s.row,
-          {
-            justifyContent: "space-between",
-            paddingHorizontal: 10,
-            paddingVertical: 5,
-          },
-        ]}
-      >
-        <Icon title="Назад" name="chevron-back" on={() => go(previous)} />
-        <T bold size={21}>
-          {titles[page]}
-        </T>
-        <Icon
-          name={page === "cycle" ? "settings-outline" : "chatbubble-outline"}
-          title={page === "cycle" ? "Настройки" : "Чат"}
-          on={() => go(page === "cycle" ? "settings" : "chat")}
-        />
-      </View>
+      {page !== "nutrition" && (
+        <View
+          style={[
+            s.row,
+            {
+              justifyContent: "space-between",
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+            },
+          ]}
+        >
+          <Icon title="Назад" name="chevron-back" on={() => go(previous)} />
+          <T bold size={21}>
+            {titles[page]}
+          </T>
+          <Icon
+            name={page === "cycle" ? "settings-outline" : "chatbubble-outline"}
+            title={page === "cycle" ? "Настройки" : "Чат"}
+            on={() => go(page === "cycle" ? "settings" : "chat")}
+          />
+        </View>
+      )}
       {err && (
         <View style={{ padding: 12 }}>
           <T color="#FF9999">{err}</T>
@@ -278,10 +282,19 @@ function Screen({ coach }: { coach: boolean }) {
           paddingHorizontal: 18,
           paddingTop: 6,
           paddingBottom: 24,
-          gap: 14,
+          gap: page === "nutrition" ? 9 : 14,
         }}
         pointerEvents={busy ? "none" : "auto"}
       >
+        {(page === "nutrition" || (!coach && page === "schedule")) && (
+          <Nutrition
+            key={page + today}
+            coach={coach}
+            today={today || w?.due || new Date().toISOString().slice(0, 10)}
+            summary={page === "schedule"}
+            open={() => go("nutrition")}
+          />
+        )}
         {page === "cycle" && (
           <>
             {tracking?.enabled ? (
@@ -616,35 +629,45 @@ function Screen({ coach }: { coach: boolean }) {
           },
         ]}
       >
-        {(["schedule", home, "chat", "profile"] as const).map((p, i) => {
-          const c = p === page ? green : dim;
-          return (
-            <Pressable
-              key={p}
-              onPress={() => go(p)}
-              style={{ alignItems: "center", gap: 4, flex: 1 }}
-            >
-              <Ionicons
-                name={
-                  i === 0
-                    ? "calendar-outline"
-                    : i === 1
+        {(["schedule", "nutrition", home, "chat", "profile"] as const).map(
+          (p, i) => {
+            const c = p === page ? green : dim;
+            return (
+              <Pressable
+                key={p}
+                onPress={() => go(p)}
+                style={{ alignItems: "center", gap: 4, flex: 1 }}
+              >
+                <Ionicons
+                  name={
+                    i === 0
+                      ? "calendar-outline"
+                      : i === 1
+                        ? "restaurant-outline"
+                        : i === 2
+                          ? coach
+                            ? "people-outline"
+                            : "moon-outline"
+                          : i === 3
+                            ? "chatbubbles-outline"
+                            : "person-outline"
+                  }
+                  size={23}
+                  color={c}
+                />
+                <T size={11} color={c}>
+                  {i === 0
+                    ? "Расписание"
+                    : i === 2
                       ? coach
-                        ? "people-outline"
-                        : "moon-outline"
-                      : i === 2
-                        ? "chatbubbles-outline"
-                        : "person-outline"
-                }
-                size={23}
-                color={c}
-              />
-              <T size={11} color={c}>
-                {i === 1 ? (coach ? "Клиент" : "Мой цикл") : titles[p]}
-              </T>
-            </Pressable>
-          );
-        })}
+                        ? "Клиент"
+                        : "Мой цикл"
+                      : titles[p]}
+                </T>
+              </Pressable>
+            );
+          },
+        )}
       </View>
     </KeyboardAvoidingView>
   );
