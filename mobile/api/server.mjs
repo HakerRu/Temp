@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { parseEnv } from "node:util";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { isIPv4 } from "node:net";
 import { resolve } from "node:path";
 import { nutrition } from "./nutrition.mjs";
 import { provider } from "./fatsecret.mjs";
@@ -18,12 +19,18 @@ function fatSecret() {
   }
   return fsApi;
 }
-const pool = new pg.Pool({
-  host: resolve(".data"),
-  user: "temp",
-  database: "postgres",
-  port: 55572,
-});
+// The desktop PostgreSQL profile lives outside Git and the Expo client.
+const profile = ".data/database.json";
+const pool = new pg.Pool(
+  existsSync(profile)
+    ? JSON.parse(readFileSync(profile, "utf8"))
+    : {
+        host: resolve(".data"),
+        user: "temp",
+        database: "postgres",
+        port: 55572,
+      },
+);
 await pool.query(readFileSync("api/schema.sql", "utf8"));
 if (!existsSync(".data/keys"))
   writeFileSync(
@@ -45,6 +52,13 @@ const next = [
   "",
 ].join("\n");
 if (local !== next) writeFileSync(".env.local", next, { mode: 0o600 });
+// LAN mode is an explicit opt-in for a local demo on a trusted network.
+const host = process.env.TEMP_BIND || "127.0.0.1";
+if (
+  !isIPv4(host) ||
+  !/^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host)
+)
+  throw Error("TEMP_BIND должен быть локальным IPv4-адресом Mac");
 createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   if (req.headers.origin === "http://localhost:8081")
@@ -88,4 +102,4 @@ createServer(async (req, res) => {
   } finally {
     db?.release();
   }
-}).listen(4377, "127.0.0.1");
+}).listen(4377, host);

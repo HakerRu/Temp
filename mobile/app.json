@@ -5,7 +5,10 @@
     "version": "1.0.0",
     "userInterfaceStyle": "dark",
     "ios": {
-      "bundleIdentifier": "ru.temp.cycle"
+      "bundleIdentifier": "ru.temp.cycle",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "ТЕМП подключается к тестовому серверу на вашем Mac по Wi-Fi."
+      }
     },
     "android": {
       "package": "ru.temp.cycle",

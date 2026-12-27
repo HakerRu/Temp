@@ -1,3 +1,4 @@
+import { mobileEndpoint } from "./endpoint";
 import { Nutrition } from "./nutrition";
 import React, { useEffect, useState, useRef } from "react";
 import { registerRootComponent } from "expo";
@@ -82,25 +83,20 @@ function Screen({ coach }: { coach: boolean }) {
       const key = coach
         ? process.env.EXPO_PUBLIC_COACH
         : process.env.EXPO_PUBLIC_ANNA;
-      const response = await fetch(
-        "http://" +
-          (Platform.OS === "android" ? "10.0.2.2" : "127.0.0.1") +
-          ":4377/mobile",
-        {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer " + key,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            op,
-            revision: revision.current,
-            workout: data?.workout?.id,
-            ...body,
-          }),
-          signal: timer.signal,
+      const response = await fetch(mobileEndpoint, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + key,
+          "Content-Type": "application/json",
         },
-      );
+        body: JSON.stringify({
+          op,
+          revision: revision.current,
+          workout: data?.workout?.id,
+          ...body,
+        }),
+        signal: timer.signal,
+      });
       const out = await response.json();
       if (!response.ok) {
         error(out.error);

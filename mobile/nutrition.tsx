@@ -1,3 +1,4 @@
+import { mobileEndpoint } from "./endpoint";
 import { ProductRow, SearchTools, ProductDetail, decimal } from "./food-picker";
 import {
   History,
@@ -120,24 +121,19 @@ export function Nutrition({
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 16000);
     try {
-      const response = await fetch(
-        "http://" +
-          (Platform.OS === "android" ? "10.0.2.2" : "127.0.0.1") +
-          ":4377/mobile",
-        {
-          method: "POST",
-          headers: {
-            Authorization:
-              "Bearer " +
-              (coach
-                ? process.env.EXPO_PUBLIC_COACH
-                : process.env.EXPO_PUBLIC_ANNA),
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ ...body, op, day: d, section: "nutrition" }),
-          signal: controller.signal,
+      const response = await fetch(mobileEndpoint, {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " +
+            (coach
+              ? process.env.EXPO_PUBLIC_COACH
+              : process.env.EXPO_PUBLIC_ANNA),
+          "Content-Type": "application/json",
         },
-      );
+        body: JSON.stringify({ ...body, op, day: d, section: "nutrition" }),
+        signal: controller.signal,
+      });
       const out = await response.json();
       if (!response.ok) {
         if (response.status === 403) {
