@@ -6,6 +6,7 @@
     "start": "NODE_OPTIONS=--dns-result-order=ipv4first expo start --localhost",
     "api": "node api/server.mjs",
     "phone": "bash api/phone.sh",
+    "check": "tsc --noEmit",
     "test": "node --test api/*.test.mjs",
     "db": "bash api/db.sh",
     "demo": "NODE_OPTIONS=--dns-result-order=ipv4first expo start --localhost --no-dev --minify",
@@ -36,5 +37,12 @@
     "playwright-core": "1.65.2",
     "prettier": "3.10.3",
     "typescript": "5.9.3"
+  },
+  "overrides": {
+    "glob@^13": "14.0.9",
+    "minimatch@^10": "11.0.30",
+    "@expo/cli": {
+      "zod": "4.6.7"
+    }
   }
 }

@@ -20,7 +20,7 @@ then
 fi
 export TEMP_BIND="$host"
 export REACT_NATIVE_PACKAGER_HOSTNAME="$host"
-export EXPO_PUBLIC_MOBILE_API="http://$host:4377/mobile"
+export EXPO_PUBLIC_MOBILE_API="http://$host:${TEMP_PORT:-4377}/mobile"
 if [[ ${1:-} == --check ]]; then
   echo 'Локальный адрес найден. Сетевые службы не запущены.'
   exit 0
@@ -36,7 +36,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 for ((i=0;i<60;i++)); do
   kill -0 "$api_pid" 2>/dev/null || exit 1
-  if [[ $(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 1 -X POST "$EXPO_PUBLIC_MOBILE_API" || true) == 401 ]]; then
+  if [[ $(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 1 -H "Content-Type: application/json" -d '{"op":"read"}' "$EXPO_PUBLIC_MOBILE_API" || true) == 401 ]]; then
     node_modules/.bin/expo start --lan --port 8082
     exit 0
   fi

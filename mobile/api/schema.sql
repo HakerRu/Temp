@@ -53,3 +53,6 @@ CREATE TABLE IF NOT EXISTS counters (
 ALTER TABLE diary ADD COLUMN IF NOT EXISTS food_id text;
 ALTER TABLE diary ADD COLUMN IF NOT EXISTS serving_id text;
 ALTER TABLE diary ADD COLUMN IF NOT EXISTS units numeric;
+-- Invalidate pending replies on a new grant, disconnect or consent change.
+ALTER TABLE nutrition ADD COLUMN IF NOT EXISTS access_version bigint NOT NULL DEFAULT 0;
+INSERT INTO nutrition(athlete) SELECT id FROM members WHERE login='anna' ON CONFLICT DO NOTHING;

@@ -2,7 +2,7 @@ import { catalog } from "./catalog.mjs";
 import { language } from "./food-language.mjs";
 import OAuth from "oauth-1.0a";
 import { createHmac } from "node:crypto";
-import { check } from "./actions.mjs";
+import { check } from "./validation.mjs";
 const auth = "https://authentication.fatsecret.com/oauth/";
 const rest = "https://platform.fatsecret.com/rest/server.api";
 const meals = ["breakfast", "lunch", "dinner", "other"];

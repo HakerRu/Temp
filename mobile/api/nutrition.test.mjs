@@ -65,7 +65,7 @@ async function withDb(fn) {
     const as =
       (login) =>
       (op, p = {}) =>
-        nutrition(db, login, { op, day, ...p }, fs);
+        nutrition(db, login, { op, day, ...p }, fs, (task) => task(db));
     await fn(as("anna"), as("coach"), calls, db);
   } finally {
     await db.query("rollback");

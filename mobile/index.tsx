@@ -1,4 +1,5 @@
-import { mobileEndpoint } from "./endpoint";
+import { post, type Session } from "./endpoint";
+import { Demo } from "./demo-session";
 import { Nutrition } from "./nutrition";
 import React, { useEffect, useState, useRef } from "react";
 import { registerRootComponent } from "expo";
@@ -63,8 +64,19 @@ const titles = {
   profile: "Профиль",
 };
 type Page = keyof typeof titles;
-function Screen({ coach }: { coach: boolean }) {
+function Screen({ coach, session }: { coach: boolean; session: Session }) {
   const home = coach ? "coach" : "cycle";
+  const tabs = [
+    ["schedule", "calendar-outline", "Расписание"],
+    ["nutrition", "restaurant-outline", titles.nutrition],
+    [
+      home,
+      coach ? "people-outline" : "moon-outline",
+      coach ? "Клиент" : "Мой цикл",
+    ],
+    ["chat", "chatbubbles-outline", titles.chat],
+    ["profile", "person-outline", titles.profile],
+  ] as const;
   const [page, set] = useState<Page>(coach ? home : "schedule"),
     [data, load] = useState<Data>(),
     [err, error] = useState(""),
@@ -88,28 +100,17 @@ function Screen({ coach }: { coach: boolean }) {
     }
     pending.current = true;
     if (op !== "read") wait(true);
-    const timer = new AbortController(),
-      timeout = setTimeout(() => timer.abort(), 8000);
     try {
-      const key = coach
-        ? process.env.EXPO_PUBLIC_COACH
-        : process.env.EXPO_PUBLIC_ANNA;
-      const response = await fetch(mobileEndpoint, {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer " + key,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+      const { ok, data: out } = await post(
+        {
           op,
           revision: revision.current,
           workout: data?.workout?.id,
           ...body,
-        }),
-        signal: timer.signal,
-      });
-      const out = await response.json();
-      if (!response.ok) {
+        },
+        session,
+      );
+      if (!ok) {
         error(out.error);
         return;
       }
@@ -122,7 +123,6 @@ function Screen({ coach }: { coach: boolean }) {
     } catch {
       error("Нет связи с сервером. Проверьте соединение и повторите.");
     } finally {
-      clearTimeout(timeout);
       wait(false);
       pending.current = false;
     }
@@ -195,7 +195,7 @@ function Screen({ coach }: { coach: boolean }) {
     );
     go("plan");
   }
-  const session = w ? (
+  const workoutCard = w ? (
     <Pressable
       accessibilityRole="button"
       onPress={plan}
@@ -326,6 +326,7 @@ function Screen({ coach }: { coach: boolean }) {
       >
         {(page === "nutrition" || (!coach && page === "schedule")) && (
           <Nutrition
+            session={session}
             key={page + today}
             coach={coach}
             today={today || w?.due || new Date().toISOString().slice(0, 10)}
@@ -390,7 +391,7 @@ function Screen({ coach }: { coach: boolean }) {
                       : dates({ start: today, finish: null })
                   }
                 />
-                {session}
+                {workoutCard}
                 {w ? (
                   request
                 ) : (
@@ -445,7 +446,7 @@ function Screen({ coach }: { coach: boolean }) {
         {page === "coach" && (
           <>
             {profile}
-            {session}
+            {workoutCard}
             {request}
             <Button title="Написать Анне" tone="quiet" on={() => go("chat")} />
             <View style={s.card}>
@@ -477,7 +478,7 @@ function Screen({ coach }: { coach: boolean }) {
         )}
         {page === "schedule" && (
           <>
-            {session}
+            {workoutCard}
             {request}
           </>
         )}
@@ -719,45 +720,21 @@ function Screen({ coach }: { coach: boolean }) {
           },
         ]}
       >
-        {(["schedule", "nutrition", home, "chat", "profile"] as const).map(
-          (p, i) => {
-            const c = p === page ? green : dim;
-            return (
-              <Pressable
-                key={p}
-                onPress={() => go(p)}
-                style={{ alignItems: "center", gap: 4, flex: 1 }}
-              >
-                <Ionicons
-                  name={
-                    i === 0
-                      ? "calendar-outline"
-                      : i === 1
-                        ? "restaurant-outline"
-                        : i === 2
-                          ? coach
-                            ? "people-outline"
-                            : "moon-outline"
-                          : i === 3
-                            ? "chatbubbles-outline"
-                            : "person-outline"
-                  }
-                  size={23}
-                  color={c}
-                />
-                <T size={11} color={c}>
-                  {i === 0
-                    ? "Расписание"
-                    : i === 2
-                      ? coach
-                        ? "Клиент"
-                        : "Мой цикл"
-                      : titles[p]}
-                </T>
-              </Pressable>
-            );
-          },
-        )}
+        {tabs.map(([target, icon, label]) => {
+          const color = target === page ? green : dim;
+          return (
+            <Pressable
+              key={target}
+              onPress={() => go(target)}
+              style={{ alignItems: "center", gap: 4, flex: 1 }}
+            >
+              <Ionicons name={icon} size={23} color={color} />
+              <T size={11} color={color}>
+                {label}
+              </T>
+            </Pressable>
+          );
+        })}
       </View>
     </KeyboardAvoidingView>
   );
@@ -789,7 +766,9 @@ function App() {
               </T>
             </Pressable>
           </View>
-          <Screen key={String(coach)} coach={coach} />
+          <Demo key={String(coach)} coach={coach}>
+            {(session) => <Screen coach={coach} session={session} />}
+          </Demo>
         </View>
       </SafeAreaView>
     </SafeAreaProvider>

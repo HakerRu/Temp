@@ -1,10 +1,12 @@
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 
 // Separate local demo key. A deployment needs a managed key outside the database.
 export function localKey(path) {
   if (!existsSync(path))
     writeFileSync(path, randomBytes(32), { mode: 0o600, flag: "wx" });
+  if (statSync(path).mode & 0o077)
+    throw Error("Закройте доступ к ключу командой chmod 600 .data/profile.key");
   const key = readFileSync(path);
   if (key.length !== 32) throw Error("Повреждён ключ профиля");
   return key;

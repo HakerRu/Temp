@@ -9,7 +9,7 @@ export function catalog(lookup) {
       if (value.until <= now) products.delete(key);
     if (!products.has(food)) {
       const result = lookup(food).catch((e) => {
-        products.delete(food);
+        if (products.get(food)?.result === result) products.delete(food);
         throw e;
       });
       products.set(food, { result, until: now + ttl });

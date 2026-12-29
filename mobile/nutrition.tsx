@@ -1,4 +1,4 @@
-import { mobileEndpoint } from "./endpoint";
+import { post, type Session } from "./endpoint";
 import { ProductRow, SearchTools, ProductDetail, decimal } from "./food-picker";
 import {
   History,
@@ -7,7 +7,7 @@ import {
   tags,
   colors,
   between,
-  blue,
+  WaterCard,
   num,
   sum,
   type Stat,
@@ -30,7 +30,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { source, readSteps } from "./steps";
-import { T, s, Icon, Button, bg, dim, green, purple, Calendar } from "./ui";
+import { T, s, Icon, Button, bg, dim, green, Calendar } from "./ui";
 import { label, shift } from "./cycle";
 const meals = ["Завтрак", "Обед", "Ужин", "Перекус"];
 const icons = [
@@ -69,6 +69,7 @@ type Model = {
   water: number;
   steps: number;
   connected: boolean;
+  accessVersion?: string;
   catalog: boolean;
   incomplete: boolean;
   oauth: boolean;
@@ -85,11 +86,13 @@ const categories = [
   "FatSecret",
 ];
 export function Nutrition({
+  session,
   today,
   coach,
   summary,
   open,
 }: {
+  session: Session;
   today: string;
   coach: boolean;
   summary: boolean;
@@ -117,40 +120,27 @@ export function Nutrition({
   const lock = useRef(false);
   const fromSearch = useRef(false);
   const searchVersion = useRef(0);
+  const version = useRef(0);
+  function hideDiary() {
+    load(undefined);
+    sync([]);
+    month([]);
+    show("");
+  }
   async function request(op: string, body: object = {}, d = day) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 16000);
-    try {
-      const response = await fetch(mobileEndpoint, {
-        method: "POST",
-        headers: {
-          Authorization:
-            "Bearer " +
-            (coach
-              ? process.env.EXPO_PUBLIC_COACH
-              : process.env.EXPO_PUBLIC_ANNA),
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ ...body, op, day: d, section: "nutrition" }),
-        signal: controller.signal,
-      });
-      const out = await response.json();
-      if (!response.ok) {
-        if (response.status === 403) {
-          load(undefined);
-          sync([]);
-          month([]);
-          show("");
-        }
-        throw new Error(out.error);
-      }
-      return out;
-    } finally {
-      clearTimeout(timeout);
+    const { ok, status, data } = await post(
+      { ...body, op, day: d, section: "nutrition" },
+      session,
+    );
+    if (!ok) {
+      if (status === 403) hideDiary();
+      throw new Error(data.error);
     }
+    return data;
   }
   async function run(f: () => Promise<void>) {
     if (lock.current) return;
+    version.current++;
     lock.current = true;
     wait(true);
     fail("");
@@ -191,33 +181,39 @@ export function Nutrition({
   }, []);
   useEffect(() => {
     if (!coach) return;
-    let active = true;
-    const tick = setInterval(() => {
-      if (!lock.current)
-        request("overview")
-          .then((next) => {
-            if (!active || lock.current) return;
-            load(next);
-            fail("");
-            if (!next.connected) {
-              sync([]);
-              month([]);
-            }
-          })
-          .catch((e) => {
-            if (!active) return;
-            fail(e.message);
-            sync([]);
-            month([]);
-            load(undefined);
-            show("");
-          });
+    let active = true,
+      refreshing = false;
+    const tick = setInterval(async () => {
+      if (lock.current || refreshing) return;
+      refreshing = true;
+      const start = version.current;
+      try {
+        const next = await request("overview");
+        if (!active || start !== version.current) return;
+        if (next.accessVersion !== model?.accessVersion) {
+          hideDiary();
+          await run(() => refresh(day));
+          return;
+        }
+        load(next);
+        fail("");
+        if (!next.connected) {
+          sync([]);
+          month([]);
+        }
+      } catch (e) {
+        if (!active || start !== version.current) return;
+        fail(e instanceof Error ? e.message : "Нет связи с сервером");
+        hideDiary();
+      } finally {
+        refreshing = false;
+      }
     }, 8000);
     return () => {
       active = false;
       clearInterval(tick);
     };
-  }, [coach, day]);
+  }, [coach, day, model?.accessVersion]);
   const save = (op: string, body: object = {}) =>
     run(async () => {
       if (op === "unlink") {
@@ -348,76 +344,18 @@ export function Nutrition({
   const canGoBack =
     fromSearch.current && (panel === "Запись" || panel === "Моё блюдо");
   const isProduct = !!(food.food || food.remote);
-  const water = !summary ? (
-    <View style={[s.card, s.row, { paddingVertical: 12 }]}>
-      <Ionicons name="water-outline" size={23} color={blue} />
-      <Pressable
-        disabled={coach}
-        onPress={() => {
-          update(["250"]);
-          show("Вода");
-        }}
-        style={{ flex: 1, gap: 6 }}
-      >
-        <T bold>
-          Вода · {a.water / 1000} / {g[4] / 1000} л
-        </T>
-        <Meter value={a.water / g[4]} color={blue} />
-      </Pressable>
-      {!coach && (
-        <Pressable
-          onPress={() => save("water", { amount: 250 })}
-          style={{ padding: 11, backgroundColor: "#233746", borderRadius: 18 }}
-        >
-          <T color={blue} bold>
-            + 250 мл
-          </T>
-        </Pressable>
-      )}
-    </View>
-  ) : (
-    <View style={[s.card, { flex: 1, padding: 14 }]}>
-      <View style={s.row}>
-        <Ionicons name="water-outline" color={blue} size={21} />
-        <T bold>Вода</T>
-      </View>
-      <Pressable
-        onPress={() => {
-          update(["250"]);
-          show("Вода");
-        }}
-        disabled={coach}
-        style={{ gap: 10 }}
-      >
-        <T size={16} bold>
-          {a.water / 1000} / {g[4] / 1000} л
-        </T>
-        <Meter value={a.water / g[4]} color={blue} />
-      </Pressable>
-      {!coach && (
-        <View style={between}>
-          <Pressable
-            accessibilityLabel="Изменить воду"
-            onPress={() => {
-              update(["250"]);
-              show("Вода");
-            }}
-          >
-            <T size={20} color={blue}>
-              ±
-            </T>
-          </Pressable>
-          <Pressable
-            style={{ padding: 9, backgroundColor: "#233746", borderRadius: 15 }}
-            onPress={() => save("water", { amount: 250 })}
-          >
-            <T color={blue} bold size={14}>
-              + 250 мл
-            </T>
-          </Pressable>
-        </View>
-      )}
-    </View>
+  const water = (
+    <WaterCard
+      water={a.water}
+      goal={g[4]}
+      summary={summary}
+      readOnly={coach}
+      add={() => save("water", { amount: 250 })}
+      edit={() => {
+        update(["250"]);
+        show("Вода");
+      }}
+    />
   );
   const link = () => {
     fail("");

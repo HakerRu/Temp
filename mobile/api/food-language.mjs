@@ -1,4 +1,4 @@
-import { check } from "./actions.mjs";
+import { check } from "./validation.mjs";
 
 // Common searches, ambiguous grocery terms and irregular plurals.
 const foods = [

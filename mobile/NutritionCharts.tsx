@@ -157,6 +157,73 @@ export const between = {
   alignItems: "center",
 } as const;
 
+export function WaterCard({
+  water,
+  goal,
+  summary,
+  readOnly,
+  edit,
+  add,
+}: {
+  water: number;
+  goal: number;
+  summary: boolean;
+  readOnly: boolean;
+  edit: () => void;
+  add: () => void;
+}) {
+  const button = !readOnly && (
+    <Pressable
+      onPress={add}
+      style={{
+        padding: summary ? 9 : 11,
+        backgroundColor: "#233746",
+        borderRadius: 18,
+      }}
+    >
+      <T bold size={summary ? 14 : 16} color={blue}>
+        + 250 мл
+      </T>
+    </Pressable>
+  );
+  return (
+    <View
+      style={[
+        s.card,
+        summary ? { flex: 1, padding: 14 } : [s.row, { paddingVertical: 12 }],
+      ]}
+    >
+      <View style={s.row}>
+        <Ionicons name="water-outline" color={blue} size={summary ? 21 : 23} />
+        {summary && <T bold>Вода</T>}
+      </View>
+      <Pressable
+        disabled={readOnly}
+        onPress={edit}
+        style={summary ? { gap: 10 } : { flex: 1, gap: 6 }}
+      >
+        <T bold size={16}>
+          {!summary && "Вода · "}
+          {water / 1000} / {goal / 1000} л
+        </T>
+        <Meter value={water / goal} color={blue} />
+      </Pressable>
+      {summary && !readOnly ? (
+        <View style={between}>
+          <Pressable accessibilityLabel="Изменить воду" onPress={edit}>
+            <T size={20} color={blue}>
+              ±
+            </T>
+          </Pressable>
+          {button}
+        </View>
+      ) : (
+        button
+      )}
+    </View>
+  );
+}
+
 export function History({
   rows,
   g,

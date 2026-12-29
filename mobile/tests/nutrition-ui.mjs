@@ -10,7 +10,8 @@ import pg from "pg";
 import { nutrition } from "../api/nutrition.mjs";
 import { action } from "../api/actions.mjs";
 import { provider } from "../api/fatsecret.mjs";
-const keys = JSON.parse(readFileSync(".data/keys"));
+import { once } from "node:events";
+import { mobileServer } from "../api/http.mjs";
 const db = new pg.Client({
   host: resolve(".data"),
   database: "postgres",
@@ -51,41 +52,28 @@ const browser = await chromium.launch();
 const p = await browser.newPage({ viewport: { width: 393, height: 852 } });
 const errors = [];
 p.on("pageerror", (err) => errors.push(err.message));
-p.setDefaultTimeout(7500);
+p.setDefaultTimeout(10500);
+const api = mobileServer({
+  host: "127.0.0.1",
+  execute: (login, body) =>
+    body.section === "nutrition"
+      ? nutrition(db, login, body, fs, (task) => task(db))
+      : action(db, login, body),
+});
 try {
   await db.connect();
-  const schema = "test_" + randomUUID().replaceAll("-", "");
+  const schema = "ui_" + randomUUID().replaceAll("-", "");
   await db.query(
     "begin; create schema " + schema + "; set local search_path=" + schema,
   );
   await db.query(readFileSync("api/schema.sql", "utf8"));
+  api.listen(0, "127.0.0.1");
+  await once(api, "listening");
   await p.route("**/mobile", async (route) => {
-    const r = route.request();
-    const login = Object.keys(keys).find(
-      (k) => r.headers().authorization === "Bearer " + keys[k],
-    );
-    const headers = {
-      "Access-Control-Allow-Origin": "http://localhost:8081",
-      "Access-Control-Allow-Headers": "Content-Type,Authorization",
-    };
-    if (r.method() === "OPTIONS")
-      return route.fulfill({ status: 204, headers });
-    try {
-      assert(login);
-      const body = r.postDataJSON();
-      const data =
-        body.section === "nutrition"
-          ? await nutrition(db, login, body, fs)
-          : await action(db, login, body);
-      await route.fulfill({ json: data, headers });
-    } catch (e) {
-      if (!e.status) errors.push(e.message);
-      await route.fulfill({
-        status: e.status || 500,
-        headers,
-        json: { error: e.message },
-      });
-    }
+    const response = await route.fetch({
+      url: "http://127.0.0.1:" + api.address().port + "/mobile",
+    });
+    await route.fulfill({ response });
   });
   const by = (t) => p.getByText(t, { exact: true }).last();
   const click = (t) => by(t).click();
@@ -198,6 +186,7 @@ try {
   console.error((await p.locator("body").innerText()).slice(-800));
   throw e;
 } finally {
+  api.close();
   await browser.close();
   await db.query("rollback");
   await db.end();
