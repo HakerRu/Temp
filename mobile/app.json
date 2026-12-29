@@ -4,7 +4,17 @@
     "slug": "temp-cycle",
     "version": "1.0.0",
     "userInterfaceStyle": "dark",
-    "ios": { "bundleIdentifier": "ru.temp.cycle" },
-    "android": { "package": "ru.temp.cycle" }
+    "ios": {
+      "bundleIdentifier": "ru.temp.cycle",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "ТЕМП подключается к тестовому серверу на вашем Mac по Wi-Fi."
+      }
+    },
+    "android": {
+      "package": "ru.temp.cycle"
+    },
+    "plugins": [
+      "expo-notifications"
+    ]
   }
 }

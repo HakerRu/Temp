@@ -1,60 +1,70 @@
-import { action, check } from "./actions.mjs";
-import { createServer } from "node:http";
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { action } from "./actions.mjs";
+import { mobileServer, pairingCodes } from "./http.mjs";
+import { readFileSync, existsSync, statSync } from "node:fs";
 import pg from "pg";
 import { resolve } from "node:path";
-const pool = new pg.Pool({
-  host: resolve(".data"),
-  user: "temp",
-  database: "postgres",
-  port: 55572,
-});
-await pool.query(readFileSync("api/schema.sql", "utf8"));
-if (!existsSync(".data/keys"))
-  writeFileSync(
-    ".data/keys",
-    JSON.stringify({ anna: randomUUID(), coach: randomUUID() }),
-    { mode: 0o600 },
+import { isIPv4 } from "node:net";
+
+const host = process.env.TEMP_BIND || "127.0.0.1";
+const port = Number(process.env.TEMP_PORT || 4378);
+if (
+  !isIPv4(host) ||
+  !(
+    host === "127.0.0.1" ||
+    /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host)
+  )
+)
+  throw Error("Укажите частный IPv4 или 127.0.0.1");
+const codes = host === "127.0.0.1" ? null : pairingCodes();
+if (codes && !process.stdout.isTTY)
+  throw Error("Запускайте режим Wi-Fi в интерактивном терминале");
+const profile = ".data/database.json";
+if (existsSync(profile) && statSync(profile).mode & 0o077)
+  throw Error(
+    "Закройте доступ к профилю командой chmod 600 .data/database.json",
   );
-const keys = JSON.parse(readFileSync(".data/keys"));
-writeFileSync(
-  ".env.local",
-  `EXPO_PUBLIC_ANNA=${keys.anna}\nEXPO_PUBLIC_COACH=${keys.coach}\n`,
-  { mode: 0o600 },
-);
-createServer(async (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  if (req.headers.origin === "http://localhost:8081")
-    res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
-  if (req.method === "OPTIONS") return res.writeHead(204).end();
-  let db;
+const settings = existsSync(profile)
+  ? JSON.parse(readFileSync(profile, "utf8"))
+  : {
+      host: resolve(".data"),
+      user: "temp",
+      database: "postgres",
+      port: 55572,
+    };
+const pool = new pg.Pool({
+  ...settings,
+  connectionTimeoutMillis: 5000,
+  statement_timeout: 5000,
+  idle_in_transaction_session_timeout: 10000,
+});
+pool.on("error", () => console.error("Потеряно подключение к базе"));
+await pool.query(readFileSync("api/schema.sql", "utf8"));
+async function execute(login, payload) {
+  const db = await pool.connect();
+  let discard = false;
   try {
-    check(req.method === "POST" && req.url === "/mobile", "Нет маршрута", 404);
-    const login = Object.keys(keys).find(
-      (k) => req.headers.authorization === "Bearer " + keys[k],
-    );
-    check(login, "Войдите снова", 401);
-    let raw = "";
-    for await (const chunk of req.setEncoding("utf8")) {
-      raw += chunk;
-      check(raw.length < 16000);
-    }
-    const payload = JSON.parse(raw);
-    db = await pool.connect();
     await db.query("begin");
-    const data = await action(db, login, payload);
+    const result = await action(db, login, payload);
     await db.query("commit");
-    res
-      .writeHead(200, { "Content-Type": "application/json" })
-      .end(JSON.stringify(data));
-  } catch (e) {
-    if (db) await db.query("rollback");
-    res
-      .writeHead(e.status || 500)
-      .end(JSON.stringify({ error: e.status ? e.message : "Ошибка сервера" }));
+    return result;
+  } catch (error) {
+    try {
+      await db.query("rollback");
+    } catch {
+      discard = true;
+    }
+    throw error;
   } finally {
-    db?.release();
+    db.release(discard);
   }
-}).listen(4377, "127.0.0.1");
+}
+mobileServer({ host, execute, codes }).listen(port, host, () => {
+  console.log("ТЕМП · API запущен на " + host + ":" + port);
+  if (codes)
+    console.log(
+      "Коды до перезапуска API. Клиентка " +
+        codes.anna +
+        " · Тренер " +
+        codes.coach,
+    );
+});

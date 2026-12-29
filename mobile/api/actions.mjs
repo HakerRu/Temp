@@ -4,12 +4,14 @@ export function check(ok, message = "Проверьте данные", status = 
 const date = (s) =>
   typeof s === "string" &&
   /^\d{4}-\d\d-\d\d$/.test(s) &&
+  !s.startsWith("0000") &&
   Number.isFinite(Date.parse(s)) &&
   new Date(s).toISOString().slice(0, 10) === s;
 export async function action(db, login, p) {
   const query = async (sql, ...args) => (await db.query(sql, args)).rows;
   const one = async (...args) => (await query(...args))[0];
   const actor = await one("select * from members where login=$1", login);
+  check(actor && ["athlete", "coach"].includes(actor.kind), "Нет доступа", 403);
   const coach = actor.kind === "coach";
   const client = coach
     ? await one(
@@ -24,7 +26,9 @@ export async function action(db, login, p) {
     id,
   );
   const op = p.op;
-  if (["save", "delete", "wipe", "toggle"].includes(op)) {
+  if (
+    ["setup", "preferences", "save", "delete", "wipe", "toggle"].includes(op)
+  ) {
     check(!coach, "Нет доступа", 403);
     const state = await one(
       "select * from tracking where athlete=$1 for update",
@@ -35,13 +39,48 @@ export async function action(db, login, p) {
       "Данные изменились. Откройте экран заново.",
       409,
     );
-    check(state.enabled || ["toggle", "wipe"].includes(op));
+    check(state.enabled || ["setup", "toggle", "wipe"].includes(op));
+    const setup = op === "setup";
+    if (setup || op === "preferences") {
+      check(
+        Number.isInteger(p.cycleDays) && p.cycleDays >= 2 && p.cycleDays <= 365,
+        "Укажите длину цикла в днях от начала до начала",
+      );
+      check(typeof p.remind === "boolean");
+      if (setup) {
+        const previous = await one(
+          "select id from periods where athlete=$1 order by start desc limit 1",
+          id,
+        );
+        check(
+          previous
+            ? state.enabled && state.cycle_days === null && previous.id === p.id
+            : !p.id,
+          "Проверьте последнюю запись",
+          409,
+        );
+        check(
+          p.finish === null ||
+            (date(p.finish) &&
+              date(p.start) &&
+              (Date.parse(p.finish) - Date.parse(p.start)) / 86400000 + 1 <
+                p.cycleDays),
+          "Проверьте даты и длину полного цикла",
+        );
+      }
+    }
     if (op === "toggle")
       await query(
         "update tracking set enabled=not enabled where athlete=$1",
         id,
       );
-    if (op === "wipe") await query("delete from periods where athlete=$1", id);
+    if (op === "wipe") {
+      await query("delete from periods where athlete=$1", id);
+      await query(
+        "update tracking set cycle_days=null,remind=true,enabled=false where athlete=$1",
+        id,
+      );
+    }
     if (op === "delete")
       check(
         await one(
@@ -50,7 +89,7 @@ export async function action(db, login, p) {
           p.id,
         ),
       );
-    if (op === "save") {
+    if (op === "save" || setup) {
       const { start, finish } = p;
       const today = (await one("select current_date::text today")).today;
       check(
@@ -87,6 +126,13 @@ export async function action(db, login, p) {
           finish,
         );
     }
+    if (setup || op === "preferences")
+      await query(
+        "update tracking set enabled=true,cycle_days=$2,remind=$3 where athlete=$1",
+        id,
+        p.cycleDays,
+        p.remind,
+      );
     await query("update tracking set revision=revision+1 where athlete=$1", id);
   } else if (op === "request" || op === "message") {
     check(typeof p.body === "string" && p.body.trim() && p.body.length <= 500);
@@ -173,14 +219,15 @@ export async function action(db, login, p) {
     );
   if (!coach) {
     result.tracking = await one(
-      "select enabled,revision,current_date::text today from tracking where athlete=$1",
+      'select enabled,revision,cycle_days as "cycleDays",remind,exists(select 1 from periods where athlete=$1) as "hasPeriods",current_date::text today from tracking where athlete=$1',
       id,
     );
-    if (result.tracking.enabled)
-      result.periods = await query(
-        "select id,start::text,finish::text from periods where athlete=$1 order by start desc",
-        id,
-      );
+    result.periods = result.tracking.enabled
+      ? await query(
+          "select id,start::text,finish::text from periods where athlete=$1 order by start desc",
+          id,
+        )
+      : [];
   }
   return result;
 }

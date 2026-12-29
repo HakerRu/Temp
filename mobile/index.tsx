@@ -1,3 +1,4 @@
+import { mobileEndpoint } from "./endpoint";
 import React, { useEffect, useState, useRef } from "react";
 import { registerRootComponent } from "expo";
 import {
@@ -24,18 +25,29 @@ import {
   dim,
   bg,
 } from "./ui";
-import { Period, days, label, forecast } from "./cycle";
+import {
+  Period,
+  days,
+  label,
+  forecast,
+  Tracking,
+  shortDate,
+  shift,
+} from "./cycle";
+import { CycleSetup } from "./cycle-setup";
+import { useReminder } from "./reminder";
 type Item = { name: string; kg: number; sets: number; max: number };
 type Data = {
-  tracking?: { today: string; enabled: boolean; revision: number };
+  tracking?: Tracking;
   periods?: Period[];
-  workout?: { id: string; title: string; exercises: Item[] };
+  workout?: { due: string; id: string; title: string; exercises: Item[] };
   request?: { resolved: boolean; body: string };
   previous?: { due: string; total: number; done: number };
   messages: { body: string; mine: boolean }[];
 };
 const titles = {
   cycle: "Мой цикл",
+  setup: "Настройка цикла",
   coach: "Карточка клиента",
   settings: "Настройки",
   history: "История цикла",
@@ -49,7 +61,15 @@ const titles = {
   profile: "Профиль",
 };
 type Page = keyof typeof titles;
-function Screen({ coach }: { coach: boolean }) {
+function Screen({
+  coach,
+  token,
+  expired,
+}: {
+  coach: boolean;
+  token: string;
+  expired: () => void;
+}) {
   const home = coach ? "coach" : "cycle";
   const [page, set] = useState<Page>(home),
     [data, load] = useState<Data>(),
@@ -77,33 +97,31 @@ function Screen({ coach }: { coach: boolean }) {
     const timer = new AbortController(),
       timeout = setTimeout(() => timer.abort(), 8000);
     try {
-      const key = coach
-        ? process.env.EXPO_PUBLIC_COACH
-        : process.env.EXPO_PUBLIC_ANNA;
-      const response = await fetch(
-        "http://" +
-          (Platform.OS === "android" ? "10.0.2.2" : "127.0.0.1") +
-          ":4377/mobile",
-        {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer " + key,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            op,
-            revision: revision.current,
-            workout: data?.workout?.id,
-            ...body,
-          }),
-          signal: timer.signal,
+      const response = await fetch(mobileEndpoint, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
         },
-      );
+        body: JSON.stringify({
+          op,
+          revision: revision.current,
+          workout: data?.workout?.id,
+          ...body,
+        }),
+        signal: timer.signal,
+      });
       const out = await response.json();
+      if (response.status === 401) {
+        expired();
+        return;
+      }
       if (!response.ok) {
         error(out.error);
         return;
       }
+      if (op === "setup" || op === "preferences" || op === "toggle")
+        ask.current = !!out.tracking?.enabled && out.tracking.remind;
       load(out);
       if (op !== "read") error("");
       else error((e) => (e.startsWith("Нет связи") ? "" : e));
@@ -121,6 +139,18 @@ function Screen({ coach }: { coach: boolean }) {
     const tick = setInterval(() => call(), 5000);
     return () => clearInterval(tick);
   }, [page]);
+  const ask = useRef(false);
+  const next = data?.tracking?.enabled
+    ? forecast(data.periods ?? [], data.tracking.today, data.tracking.cycleDays)
+    : null;
+  const notice = useReminder(
+    coach,
+    data?.tracking?.revision,
+    !!data?.tracking?.enabled && data.tracking.remind,
+    next,
+    ask,
+    () => go("cycle"),
+  );
   if (!data)
     return (
       <View style={[s.center, { marginTop: 100 }]}>
@@ -138,7 +168,24 @@ function Screen({ coach }: { coach: boolean }) {
   const today = tracking?.today ?? "",
     last = list[0],
     active = last && last.finish === null,
-    next = forecast(list, today);
+    soon = !!next && next === shift(today, 1);
+  function configure() {
+    revision.current = tracking!.revision;
+    go("setup");
+  }
+  function toggle() {
+    if (!tracking!.enabled && !tracking!.hasPeriods) return configure();
+    revision.current = tracking!.revision;
+    call("toggle");
+  }
+  function suggest(strength: boolean) {
+    go("chat");
+    write(
+      strength
+        ? "Хочу силовую тренировку. Давай подберём упражнения?"
+        : "Давай снизим нагрузку на ближайшей тренировке?",
+    );
+  }
   function dates(p: Period, key: "start" | "finish" = "start") {
     revision.current = tracking!.revision;
     change(p);
@@ -282,28 +329,56 @@ function Screen({ coach }: { coach: boolean }) {
         }}
         pointerEvents={busy ? "none" : "auto"}
       >
-        {page === "cycle" && (
+        {page === "setup" && tracking && (
+          <CycleSetup
+            tracking={tracking}
+            previous={last}
+            notice={notice}
+            save={(body) =>
+              call("start" in body ? "setup" : "preferences", body)
+            }
+          />
+        )}
+        {page === "cycle" && tracking && (
           <>
-            {tracking?.enabled ? (
+            {!tracking.enabled ? (
+              <>
+                <Ring day={0} active={false} />
+                <Button
+                  title={
+                    tracking.hasPeriods
+                      ? "Возобновить отслеживание"
+                      : "Настроить цикл"
+                  }
+                  on={toggle}
+                />
+              </>
+            ) : !last ? (
+              <Button title="Настроить цикл" on={configure} />
+            ) : (
               <>
                 <Ring
-                  day={last ? days(today, last.start) + 1 : 0}
+                  day={days(today, last.start) + 1}
                   active={!!active}
+                  today={shortDate(today)}
+                  duration={next ? days(next, last.start) : undefined}
                 />
                 <View style={s.center}>
-                  <T color={dim} size={15}>
-                    {last
-                      ? "Начало  ·  " + label(last.start)
-                      : "Отметьте первый день менструации"}
+                  <T color={soon ? green : dim} size={16}>
+                    {soon
+                      ? "Завтра могут начаться месячные"
+                      : next
+                        ? "Следующие месячные ≈ " + shortDate(next)
+                        : "Последнее начало · " + shortDate(last.start)}
                   </T>
-                  {next && (
-                    <T color={purple} size={14}>
-                      Ориентировочно · {label(next)}
-                    </T>
+                  {!tracking.cycleDays && (
+                    <Pressable onPress={configure} style={{ padding: 8 }}>
+                      <T color={green}>Указать длину цикла</T>
+                    </Pressable>
                   )}
                 </View>
                 <Button
-                  tone="purple"
+                  tone="quiet"
                   title={active ? "Месячные закончились" : "Начались месячные"}
                   on={() =>
                     active
@@ -311,41 +386,56 @@ function Screen({ coach }: { coach: boolean }) {
                       : dates({ start: today, finish: null })
                   }
                 />
+                {session}
+                {w ? (
+                  request
+                ) : (
+                  <Button
+                    title="Попросить снизить нагрузку"
+                    on={() => suggest(false)}
+                  />
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => suggest(true)}
+                  style={[s.row, { minHeight: 46, justifyContent: "center" }]}
+                >
+                  <Ionicons name="barbell-outline" size={21} color={dim} />
+                  <T>Предложить силовую</T>
+                </Pressable>
+                <Pressable
+                  style={[
+                    s.row,
+                    {
+                      borderTopWidth: 1,
+                      borderColor: "#29292F",
+                      paddingVertical: 16,
+                      justifyContent: "space-between",
+                    },
+                  ]}
+                  onPress={() => go("history")}
+                >
+                  <T bold>История цикла</T>
+                  <Ionicons name="chevron-forward" size={19} color={dim} />
+                </Pressable>
               </>
-            ) : (
-              <View style={s.card}>
-                <Ring day={0} active={false} />
-                <T color={dim}>
-                  Отмечайте начало и конец месячных. История доступна только
-                  вам. В демо используйте вымышленные даты.
-                </T>
-                <Button
-                  tone="purple"
-                  title="Включить отслеживание"
-                  on={() => {
-                    revision.current = tracking!.revision;
-                    call("toggle");
-                  }}
-                />
-              </View>
             )}
-            {session}
-            {request}
             <View style={[s.row, { justifyContent: "center" }]}>
               <Ionicons name="lock-closed-outline" color={dim} size={15} />
               <T color={dim} size={13}>
                 Даты видны только вам
               </T>
             </View>
-            {tracking?.enabled && (
-              <Pressable
-                style={[s.card, s.row, { justifyContent: "space-between" }]}
-                onPress={() => go("history")}
-              >
-                <T bold>История цикла</T>
-                <Ionicons name="chevron-forward" size={19} color={dim} />
-              </Pressable>
-            )}
+            {!!notice &&
+              tracking.enabled &&
+              tracking.remind &&
+              Platform.OS !== "web" && (
+                <Pressable onPress={configure}>
+                  <T color={dim} size={14}>
+                    {notice}
+                  </T>
+                </Pressable>
+              )}
           </>
         )}
         {page === "coach" && (
@@ -402,21 +492,34 @@ function Screen({ coach }: { coach: boolean }) {
         )}
         {page === "settings" && (
           <>
-            <View style={s.card}>
-              <T bold>Отслеживание цикла</T>
-              <T color={dim}>
-                При отключении история сохранится. Тренеру доступны только
-                отправленные вами сообщения и запросы.
-              </T>
-              <Button
-                tone="quiet"
-                title={tracking?.enabled ? "Отключить" : "Включить"}
-                on={() => {
-                  revision.current = tracking!.revision;
-                  call("toggle");
-                }}
-              />
-            </View>
+            {tracking?.enabled && (
+              <Pressable style={[s.card, s.row]} onPress={configure}>
+                <View style={{ flex: 1, gap: 6 }}>
+                  <T bold>Длина цикла и напоминания</T>
+                  <T color={dim}>
+                    {tracking.cycleDays
+                      ? tracking.cycleDays + " дн."
+                      : "Указать длину"}{" "}
+                    · {tracking.remind ? "Накануне в 09:00" : "Без напоминаний"}
+                  </T>
+                  {!!notice && tracking.remind && (
+                    <T color={dim} size={14}>
+                      {notice}
+                    </T>
+                  )}
+                </View>
+                <Ionicons name="chevron-forward" size={19} color={dim} />
+              </Pressable>
+            )}
+            <Button
+              tone="quiet"
+              title={
+                tracking?.enabled
+                  ? "Отключить отслеживание"
+                  : "Включить отслеживание"
+              }
+              on={toggle}
+            />
             <Button
               tone="red"
               title="Удалить всю историю"
@@ -447,10 +550,6 @@ function Screen({ coach }: { coach: boolean }) {
                 </T>
               </Pressable>
             ))}
-            <T color={dim}>
-              Прогноз появится после трёх полных циклов с близкой
-              продолжительностью. Это примерная дата.
-            </T>
           </>
         )}
         {page === "edit" && (
@@ -649,6 +748,95 @@ function Screen({ coach }: { coach: boolean }) {
     </KeyboardAvoidingView>
   );
 }
+function Demo({ coach }: { coach: boolean }) {
+  const [token, grant] = useState("");
+  const [code, typeCode] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, wait] = useState(true);
+  const [needsCode, requireCode] = useState(false);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const control = new AbortController();
+    const timeout = setTimeout(() => control.abort(), 8000);
+    async function connect() {
+      wait(true);
+      try {
+        const response = await fetch(mobileEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            op: "demo",
+            role: coach ? "coach" : "anna",
+            code,
+          }),
+          signal: control.signal,
+        });
+        const result = await response.json();
+        if (!active) return;
+        if (response.ok && result.token) {
+          grant(result.token);
+          typeCode("");
+          setMessage("");
+        } else {
+          requireCode(response.status === 401 || response.status === 429);
+          setMessage(result.error || "Проверьте версию сервера");
+        }
+      } catch {
+        if (active) setMessage("Нет связи с сервером");
+      } finally {
+        clearTimeout(timeout);
+        if (active) wait(false);
+      }
+    }
+    connect();
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      control.abort();
+    };
+  }, [attempt, coach]);
+  if (token)
+    return (
+      <Screen
+        coach={coach}
+        token={token}
+        expired={() => {
+          grant("");
+          retry((n) => n + 1);
+        }}
+      />
+    );
+  return (
+    <View style={{ padding: 24, gap: 16, marginTop: 48 }}>
+      {busy ? (
+        <ActivityIndicator color={green} />
+      ) : (
+        <>
+          <T size={24} bold>
+            {coach ? "Тренер" : "Клиентка"}
+          </T>
+          <T color={dim}>{message}</T>
+          {needsCode && (
+            <TextInput
+              accessibilityLabel="Код доступа"
+              secureTextEntry
+              keyboardType="number-pad"
+              value={code}
+              onChangeText={typeCode}
+              maxLength={8}
+              style={s.input}
+            />
+          )}
+          <Button
+            title={needsCode ? "Войти" : "Повторить"}
+            on={() => retry((n) => n + 1)}
+          />
+        </>
+      )}
+    </View>
+  );
+}
 function App() {
   const [coach, role] = useState(false);
   return (
@@ -676,7 +864,7 @@ function App() {
               </T>
             </Pressable>
           </View>
-          <Screen key={String(coach)} coach={coach} />
+          <Demo key={String(coach)} coach={coach} />
         </View>
       </SafeAreaView>
     </SafeAreaProvider>

@@ -3,15 +3,21 @@
   "private": true,
   "main": "index.tsx",
   "scripts": {
-    "start": "NODE_OPTIONS=--dns-result-order=ipv4first expo start --localhost",
+    "start": "NODE_OPTIONS=--dns-result-order=ipv4first expo start --localhost --port 8083",
     "api": "node api/server.mjs",
     "test": "node --test api/*.test.mjs",
-    "db": "bash api/db.sh"
+    "db": "bash api/db.sh",
+    "phone": "bash api/phone.sh",
+    "test:ui": "node tests/cycle-ui.mjs",
+    "check": "tsc --noEmit",
+    "screens": "node ../design/menstrual/screens.mjs",
+    "photos": "CYCLE_PREVIEW=1 node tests/cycle-ui.mjs"
   },
   "dependencies": {
     "@expo/vector-icons": "15.1.1",
     "expo": "55.0.32",
     "expo-font": "55.0.8",
+    "expo-notifications": "~55.0.27",
     "pg": "8.23.1",
     "react": "19.2.0",
     "react-dom": "19.2.0",
@@ -21,6 +27,7 @@
   },
   "devDependencies": {
     "@types/react": "19.2.18",
+    "playwright-core": "1.65.2",
     "prettier": "3.10.3",
     "typescript": "5.9.3"
   }
