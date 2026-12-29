@@ -1,0 +1,13 @@
+{
+  "name": "temp",
+  "private": true,
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node tools/start.mjs",
+    "ios": "node tools/start.mjs --ios",
+    "android": "node tools/start.mjs --android",
+    "phone": "node tools/start.mjs --phone",
+    "test": "node tools/start.mjs --test",
+    "photos": "node tools/start.mjs --test --photos"
+  }
+}

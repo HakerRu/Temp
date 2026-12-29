@@ -1,22 +1,21 @@
 import { readFileSync, existsSync, statSync } from "node:fs";
 import pg from "pg";
-import { resolve } from "node:path";
+import { localDatabase } from "./local-db.mjs";
 
 export async function openDatabase() {
   const profile = ".data/database.json";
   const configured = existsSync(profile);
-  if (configured && statSync(profile).mode & 0o077)
+  if (
+    configured &&
+    process.platform !== "win32" &&
+    statSync(profile).mode & 0o077
+  )
     throw Error(
       "Закройте доступ к профилю командой chmod 600 .data/database.json",
     );
   const settings = configured
     ? JSON.parse(readFileSync(profile, "utf8"))
-    : {
-        host: resolve(".data"),
-        user: "temp",
-        database: "postgres",
-        port: 55572,
-      };
+    : localDatabase();
   const pool = new pg.Pool({
     ...settings,
     connectionTimeoutMillis: 5000,

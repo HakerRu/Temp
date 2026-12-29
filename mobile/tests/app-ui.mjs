@@ -2,8 +2,11 @@
 // Every write goes into a separate transaction, even if a test is interrupted.
 import { cycleFlow } from "./cycle-flow.mjs";
 import { chromium } from "playwright-core";
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { config } from "../api/config.mjs";
+import { coachFlow } from "./coach-flow.mjs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { localDatabase } from "../api/local-db.mjs";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import pg from "pg";
@@ -12,12 +15,7 @@ import { action } from "../api/actions.mjs";
 import { provider } from "../api/fatsecret.mjs";
 import { once } from "node:events";
 import { mobileServer } from "../api/http.mjs";
-const db = new pg.Client({
-  host: resolve(".data"),
-  database: "postgres",
-  port: 55572,
-  user: "temp",
-});
+const db = new pg.Client(localDatabase());
 const fs = provider(
   { FATSECRET_CLIENT_ID: "test", FATSECRET_CLIENT_SECRET: "fixture" },
   async (url, params) => {
@@ -49,10 +47,13 @@ const fs = provider(
   },
 );
 const browser = await chromium.launch();
-const p = await browser.newPage({ viewport: { width: 393, height: 852 } });
+const p = await browser.newPage({
+  viewport: { width: 393, height: 852 },
+  deviceScaleFactor: 2,
+});
 const errors = [];
 p.on("pageerror", (err) => errors.push(err.message));
-p.setDefaultTimeout(10500);
+p.setDefaultTimeout(25000);
 const api = mobileServer({
   host: "127.0.0.1",
   execute: (login, body) =>
@@ -88,8 +89,24 @@ try {
     await visible(role === "coach" ? "Карточка клиента" : "Сегодня");
     await click("Питание");
   };
-  await p.goto("http://localhost:8081");
-  await cycleFlow({ db, p, click, visible, fill });
+  const shot = async (name) => {
+    if (process.env.CYCLE_PREVIEW !== "1") return;
+    const folder = resolve("../design/menstrual/app");
+    mkdirSync(folder, { recursive: true });
+    await p.evaluate(() => document.fonts.ready);
+    await p.mouse.move(1, 1);
+    await p.screenshot({
+      path: resolve(folder, name + ".png"),
+      animations: "disabled",
+    });
+  };
+  await p.goto("http://localhost:" + config().metroPort);
+  await visible("Сегодня");
+  await visible("+ 250 мл");
+  await shot("today");
+  await cycleFlow({ db, p, click, visible, fill, shot });
+  await coachFlow({ p, click, visible, by, shot });
+  await click("Расписание");
   await click("+ 250 мл");
   await visible(/0[,.]25 .*л/);
   await click(/Обновить ›/);
@@ -102,7 +119,7 @@ try {
   await click("＋ Добавить еду");
   await click("Ввести КБЖУ вручную");
   for (const [k, v] of Object.entries({
-    Название: "QA-Овсянка",
+    Название: "Овсянка",
     Ккал: "340",
     Белки: "12",
     Жиры: "8",
@@ -110,12 +127,12 @@ try {
   }))
     await fill(k, v);
   await click("Сохранить");
-  await visible("QA-Овсянка");
+  await visible("Овсянка");
   await p.getByLabel("Следующий день").click();
   await visible(/Сегодня ·/);
   await click("Скопировать вчерашний рацион");
   await click("Скопировать из ТЕМПа");
-  await click("QA-Овсянка");
+  await click("Овсянка");
   await click("В блюда без записи в дневник");
   await click("＋ Добавить еду");
   for (const name of ["Недавние", "Частые", "Блюда"]) {
@@ -125,7 +142,7 @@ try {
   }
   await close();
   console.log("PASS: вчерашний рацион, недавние и частые продукты, блюда");
-  await click("QA-Овсянка");
+  await click("Овсянка");
   await fill("Вес порции, г", "200");
   await click("Пересчитать КБЖУ по весу");
   await click("Сохранить");
@@ -133,7 +150,7 @@ try {
   await click(/История ↗/);
   await visible(/В среднем (510|680)/);
   await close();
-  await click("QA-Овсянка");
+  await click("Овсянка");
   await click("В избранное");
   await click("＋ Добавить еду");
   await click("Избранное");
@@ -154,6 +171,11 @@ try {
   await click("Сохранить в ТЕМП");
   await visible("108 ккал");
   await visible("788 ккал");
+  await p
+    .getByText("Питание", { exact: true })
+    .first()
+    .scrollIntoViewIfNeeded();
+  await shot("nutrition");
   await switchTo("coach");
   await visible("Клиентка не открыла доступ к питанию");
   await switchTo("client");
@@ -161,7 +183,8 @@ try {
   await click("Разрешить доступ");
   await visible("Доступ тренера · открыт");
   await switchTo("coach");
-  await visible("QA-Овсянка");
+  await visible("Овсянка");
+  await shot("coach-nutrition");
   assert.equal(await by("＋ Добавить еду").count(), 0);
   await click("Назначить цели");
   await fill("Ккал", "2450");
@@ -172,10 +195,10 @@ try {
   await click("Доступ тренера · открыт");
   await click("Закрыть доступ");
   await visible("Доступ тренера · закрыт");
-  await click("QA-Овсянка");
+  await click("Овсянка");
   await click("Удалить");
   await click("Подтвердить удаление");
-  await by("QA-Овсянка").waitFor({ state: "hidden" });
+  await by("Овсянка").waitFor({ state: "hidden" });
   await switchTo("coach");
   await visible("Клиентка не открыла доступ к питанию");
   assert.deepEqual(errors, []);

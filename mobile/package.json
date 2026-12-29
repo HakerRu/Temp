@@ -8,10 +8,12 @@
     "phone": "bash api/phone.sh",
     "check": "tsc --noEmit",
     "test": "node --test api/*.test.mjs",
-    "db": "bash api/db.sh",
+    "db": "node ../tools/start.mjs --db",
     "demo": "NODE_OPTIONS=--dns-result-order=ipv4first expo start --localhost --no-dev --minify",
     "setup:translation": "bash api/setup-translation.sh",
-    "test:ui": "node tests/nutrition-ui.mjs"
+    "test:ui": "node tests/app-ui.mjs",
+    "screens": "node ../design/menstrual/screens.mjs",
+    "photos": "node ../tools/start.mjs --test --photos"
   },
   "dependencies": {
     "@expo/vector-icons": "15.1.1",

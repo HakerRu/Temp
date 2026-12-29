@@ -1,3 +1,4 @@
+import { config } from "./config.mjs";
 import { test } from "node:test";
 import { once } from "node:events";
 import assert from "node:assert/strict";
@@ -50,7 +51,7 @@ test("Local JSON API checks access, origin and size before accessing records", a
   await post({ op: "demo", role: "anna" }, 403, {
     origin: "https://example.invalid",
   });
-  const origin = "http://localhost:8081";
+  const origin = "http://localhost:" + config().metroPort;
   const { token } = await post({ op: "demo", role: "anna" }, 200, { origin });
   const reply = await post({ op: "read" }, 200, {
     Authorization: "Bearer " + token,

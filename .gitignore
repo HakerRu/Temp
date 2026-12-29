@@ -1,0 +1,16 @@
+node_modules/
+artifacts/
+.local/
+.data/
+.env*
+.DS_Store
+*.log
+*.key
+*.pem
+*.dump
+*.backup
+*.sql.gz
+tempo-runtime.json
+restored-runtime.json
+!.env.example
+*.tempo

@@ -19,8 +19,9 @@ then
   exit 1
 fi
 export TEMP_BIND="$host"
+export TEMP_PORT="${TEMP_PORT:-$(node --input-type=module -e 'import {config} from "./api/config.mjs"; console.log(config().apiPort)')}"
 export REACT_NATIVE_PACKAGER_HOSTNAME="$host"
-export EXPO_PUBLIC_MOBILE_API="http://$host:${TEMP_PORT:-4377}/mobile"
+export EXPO_PUBLIC_MOBILE_API="http://$host:$TEMP_PORT/mobile"
 if [[ ${1:-} == --check ]]; then
   echo 'Локальный адрес найден. Сетевые службы не запущены.'
   exit 0
@@ -37,7 +38,7 @@ trap 'exit 130' INT TERM
 for ((i=0;i<60;i++)); do
   kill -0 "$api_pid" 2>/dev/null || exit 1
   if [[ $(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 1 -H "Content-Type: application/json" -d '{"op":"read"}' "$EXPO_PUBLIC_MOBILE_API" || true) == 401 ]]; then
-    node_modules/.bin/expo start --lan --port 8082
+    EXPO_NO_DOTENV=1 node_modules/.bin/expo start --lan --port 8082
     exit 0
   fi
   sleep 0.25

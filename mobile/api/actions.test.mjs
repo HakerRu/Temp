@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { localDatabase } from "./local-db.mjs";
 import pg from "pg";
 import { action } from "./actions.mjs";
 import { forecast, shift, reminderAt } from "../cycle.ts";
@@ -17,12 +17,7 @@ test("Forecast skips sparse and variable histories", () => {
   );
 });
 test("Personal dates, authorization, conflicts, adjustments and chat", async () => {
-  const db = new pg.Client({
-    host: resolve(".data"),
-    database: "postgres",
-    port: 55572,
-    user: "temp",
-  });
+  const db = new pg.Client(localDatabase());
   await db.connect();
   try {
     await db.query(
@@ -116,12 +111,7 @@ test("Reminder uses local time on the previous day, never sends late", () => {
 });
 
 test("Private preferences, atomic setup, overlap and erasure", async () => {
-  const db = new pg.Client({
-    host: resolve(".data"),
-    database: "postgres",
-    port: 55572,
-    user: "temp",
-  });
+  const db = new pg.Client(localDatabase());
   await db.connect();
   try {
     await db.query(

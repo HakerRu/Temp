@@ -1,3 +1,4 @@
+import { config } from "./config.mjs";
 import { createServer } from "node:http";
 import { randomUUID, randomInt } from "node:crypto";
 import { check, RequestError } from "./validation.mjs";
@@ -12,6 +13,11 @@ export function pairingCodes() {
 }
 
 export function mobileServer({ execute, host, codes }) {
+  const { metroPort } = config();
+  const origins = new Set([
+    `http://localhost:${metroPort}`,
+    `http://127.0.0.1:${metroPort}`,
+  ]);
   const local = host === "127.0.0.1";
   if (!local && !codes) throw Error("Для локальной сети нужны коды доступа");
   const tokens = { anna: randomUUID(), coach: randomUUID() };
@@ -28,11 +34,7 @@ export function mobileServer({ execute, host, codes }) {
       try {
         const origin = req.headers.origin;
         if (origin) {
-          check(
-            local && /^http:\/\/(localhost|127\.0\.0\.1):8081$/.test(origin),
-            "Нет доступа",
-            403,
-          );
+          check(local && origins.has(origin), "Нет доступа", 403);
           res.setHeader("Access-Control-Allow-Origin", origin);
           res.setHeader(
             "Access-Control-Allow-Headers",

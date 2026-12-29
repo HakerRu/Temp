@@ -9,7 +9,9 @@ import { join } from "node:path";
 const base = fileURLToPath(new URL(".", import.meta.url));
 const require = createRequire(join(base, "../../mobile/package.json"));
 const { chromium } = require("playwright-core");
-const folder = join(base, "../../artifacts/temp-cycle");
+const folder = join(base, "gallery");
+const exportsFolder = join(base, "../../artifacts/temp-cycle");
+mkdirSync(exportsFolder, { recursive: true });
 mkdirSync(join(folder, "screens"), { recursive: true });
 const icons = join(
   base,
@@ -157,15 +159,13 @@ const tabs = (coach, sel) =>
   (coach
     ? [
         "calendar-outline|Расписание",
-        "people-outline|Клиенты",
-        "layers-outline|Программы",
+        "people-outline|Клиент",
         "chatbubbles-outline|Сообщения",
         "person-outline|Профиль",
       ]
     : [
         "calendar-outline|Расписание",
-        "restaurant-outline|Питание",
-        "flower-outline|Мой цикл",
+        "moon-outline|Мой цикл",
         "chatbubbles-outline|Сообщения",
         "person-outline|Профиль",
       ]
@@ -201,7 +201,7 @@ function screen(label, title, body, tab = -1, right = "ellipsis-horizontal") {
       title +
       icon(right) +
       '</header><div class="body ' +
-      (tab < 0 ? "plain" : tab === 2 ? "compact" : "") +
+      (tab < 0 ? "plain" : tab === 1 ? "compact" : "") +
       '">' +
       body +
       "</div>" +
@@ -263,7 +263,7 @@ screen(
     item("time-outline", "История цикла") +
     gap +
     note("Даты видны только вам"),
-  2,
+  1,
   "settings-outline",
 );
 
@@ -291,7 +291,7 @@ screen(
   "Главная во время менструации",
   "Мой цикл",
   dial(2, "День 2", "Менструация", 191) +
-    center(p("Начало · 14 июня")) +
+    center(p("Следующие месячные ≈ 12 июля")) +
     button("Месячные закончились", "lilac") +
     panel(lift() + button("Попросить снизить нагрузку")) +
     between(sub("Самочувствие"), tag("Отметить", "v")) +
@@ -301,20 +301,15 @@ screen(
     ) +
     gap +
     note("Даты видны только вам"),
-  2,
+  1,
   "settings-outline",
 );
 screen(
   "Окончание менструации",
   "Последний день",
   h("Когда закончились<br>месячные?") +
-    p("Выберите последний день кровотечения. Сам цикл продолжится.") +
     calendar(6, [14, 15, 16, 17, 18], [], 18) +
-    panel(
-      between(sub("14–18 июня"), tag("5 дней", "v")) +
-        small("Обе даты входят в подсчёт."),
-      "violet",
-    ) +
+    panel(between(sub("14–18 июня"), tag("5 дней", "v")) + small("Июнь 2026")) +
     gap +
     button("Сохранить") +
     button("Ещё идут", "quiet"),
@@ -335,7 +330,7 @@ screen(
     button("Добавить запись", "quiet") +
     gap +
     note("Выберите день, чтобы открыть запись", "hand-left-outline"),
-  2,
+  1,
   "time-outline",
 );
 screen(
@@ -346,7 +341,6 @@ screen(
       ey("Текущий цикл") +
         stat("15", "дней") +
         p("Начало 14 июня · Месячные 5 дней"),
-      "violet",
     ) +
     panel(
       item(
@@ -379,7 +373,7 @@ screen(
     ) +
     gap +
     button("Добавить запись"),
-  2,
+  1,
 );
 screen(
   "Исправление и пропуски",
@@ -415,7 +409,7 @@ screen(
     item("time-outline", "История цикла") +
     gap +
     note("Даты видны только вам"),
-  2,
+  1,
   "settings-outline",
 );
 screen(
@@ -430,7 +424,7 @@ screen(
     item("time-outline", "История цикла") +
     gap +
     note("Даты видны только вам"),
-  2,
+  1,
   "settings-outline",
 );
 screen(
@@ -445,7 +439,7 @@ screen(
     item("time-outline", "История цикла") +
     gap +
     note("Даты видны только вам"),
-  2,
+  1,
   "settings-outline",
 );
 group("Личные наблюдения");
@@ -488,7 +482,6 @@ screen(
         p("Медианная длина цикла") +
         history +
         small("4 завершённых интервала"),
-      "violet",
     ) +
     panel(
       between(sub("Менструация"), tag("5–6 дней", "v")) +
@@ -500,7 +493,7 @@ screen(
     ) +
     gap +
     note("Наблюдения доступны только вам"),
-  2,
+  1,
 );
 screen(
   "Нагрузка, сон и питание",
@@ -633,7 +626,6 @@ screen(
         "Только ваши сообщения",
         "",
       ) + p("Даты, симптомы и личные наблюдения не входят в карточку клиента."),
-      "violet",
     ) +
     panel(
       item("notifications-outline", "Напоминания", "Тихий режим") +
@@ -736,7 +728,7 @@ screen(
     ) +
     gap +
     panel(between(p("Спросить о ТЕМПе"), icon("arrow-up-circle", "l"))),
-  2,
+  1,
   "sparkles-outline",
 );
 screen(
@@ -900,7 +892,7 @@ screen(
     center(small("16:46 · Доставлено")) +
     gap +
     panel(between(p("Сообщение"), icon("arrow-up-circle", "l"))),
-  3,
+  2,
   "call-outline",
 );
 const css = read(join(base, "screens.css"), "utf8");
@@ -955,13 +947,13 @@ try {
       "</body></html>",
   );
   await page.evaluate(() => document.fonts.ready);
-  console.log(
-    await page.evaluate(() =>
-      Array.from(document.querySelectorAll(".body"))
-        .map((b, i) => [i + 1, b.scrollHeight - b.clientHeight])
-        .filter((x) => x[1] > 1),
-    ),
+  const overflow = await page.evaluate(() =>
+    Array.from(document.querySelectorAll(".body"))
+      .map((b, i) => [i + 1, b.scrollHeight - b.clientHeight])
+      .filter((x) => x[1] > 1),
   );
+  if (overflow.length)
+    throw Error("Проверьте высоту экранов " + JSON.stringify(overflow));
   await page.pdf({
     path: join(folder, "TEMP-Cycle.pdf"),
     preferCSSPageSize: true,
@@ -980,6 +972,31 @@ try {
           path: join(folder, "screens", pad(i * 3 + k + 1) + ".png"),
         });
   }
+  const cover = await browser.newPage({
+    viewport: { width: 1380, height: 696 },
+    deviceScaleFactor: 1.5,
+  });
+  const preview = (name) =>
+    "data:image/png;base64," +
+    read(join(base, "app", name + ".png")).toString("base64");
+  await cover.setContent(`<!doctype html><html lang="ru"><meta charset="utf-8"><style>
+    *{box-sizing:border-box}
+    body{margin:0;display:flex;align-items:center;justify-content:space-between;padding:0 74px;height:696px;color:#fafafc;background:radial-gradient(ellipse at 68% 80%,#37274480,transparent 58%),radial-gradient(ellipse at 100% 0%,#26331b,transparent 52%),#111114;font-family:-apple-system,BlinkMacSystemFont,Arial,sans-serif}
+    section{width:505px;align-self:stretch;display:flex;flex-direction:column;justify-content:space-between;padding:65px 0}
+    b{font-style:italic;letter-spacing:-1.6px;font-size:36px;font-weight:950;color:#bbfa30}
+    h1{font-size:92px;line-height:1;letter-spacing:-5px;margin:0 0 25px}
+    p{color:#c3c0ca;font-size:27px;line-height:1.38;margin:0;letter-spacing:-.7px}
+    small{display:flex;align-items:center;gap:15px;letter-spacing:2px;color:#dbb5fa;font-size:15px;font-weight:650}
+    small:before{content:"";height:2px;width:36px;background:currentColor}
+    figure{margin:0;display:grid;justify-items:center;gap:20px}
+    img{height:540px;border-radius:32px;outline:6px solid #060607;box-shadow:0 0 0 7px #47434e,0 30px 70px #0005}
+    figcaption{font-size:17px;font-weight:500;letter-spacing:.1px;color:#dbc1ef}
+    figure:last-child figcaption{color:#c4ef68}
+    </style>
+    <section><b>ТЕМП</b><div><h1>Мой цикл</h1><p>Личный календарь и связь<br>с тренером в день занятия</p></div><small>МОБИЛЬНОЕ ПРИЛОЖЕНИЕ</small></section>
+    <figure><img src="${preview("cycle")}"><figcaption>Клиентка</figcaption></figure>
+    <figure><img src="${preview("coach")}"><figcaption>Тренер</figcaption></figure></html>`);
+  await cover.screenshot({ path: join(base, "concept.png") });
 } finally {
   await browser.close();
 }
@@ -1026,7 +1043,7 @@ d.querySelectorAll("button").forEach((b,i)=>b.onclick=()=>i===2?d.close():step(i
 </script></html>`;
 write(join(folder, "index.html"), gallery);
 write(
-  join(folder, "TEMP-Cycle.html"),
+  join(exportsFolder, "TEMP-Cycle.html"),
   gallery.replace(
     /src="(screens\/\d+\.png)"/g,
     (_, src) =>

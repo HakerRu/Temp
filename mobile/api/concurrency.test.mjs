@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { localDatabase } from "./local-db.mjs";
 import pg from "pg";
 import { transaction } from "./database.mjs";
 import { nutrition } from "./nutrition.mjs";
@@ -11,10 +11,7 @@ import { nutrition } from "./nutrition.mjs";
 async function fixture(t) {
   const schema = "race_" + randomUUID().replaceAll("-", "");
   const pool = new pg.Pool({
-    host: resolve(".data"),
-    database: "postgres",
-    user: "temp",
-    port: 55572,
+    ...localDatabase(),
     options: "-c search_path=" + schema + " -c lock_timeout=1000",
     connectionTimeoutMillis: 1500,
   });

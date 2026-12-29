@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { localDatabase } from "./local-db.mjs";
 import pg from "pg";
 import { nutrition } from "./nutrition.mjs";
 import { provider } from "./fatsecret.mjs";
@@ -49,12 +49,7 @@ function fixture(credentials = env) {
   return { calls, fs };
 }
 async function withDb(fn) {
-  const db = new pg.Client({
-    host: resolve(".data"),
-    database: "postgres",
-    port: 55572,
-    user: "temp",
-  });
+  const db = new pg.Client(localDatabase());
   await db.connect();
   try {
     await db.query(

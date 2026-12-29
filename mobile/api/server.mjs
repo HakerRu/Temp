@@ -1,4 +1,5 @@
 import { openDatabase, transaction } from "./database.mjs";
+import { config } from "./config.mjs";
 import { parseEnv } from "node:util";
 import { translate } from "./translate.mjs";
 import { action } from "./actions.mjs";
@@ -19,7 +20,7 @@ function fatSecret() {
   return fsApi;
 }
 const host = process.env.TEMP_BIND || "127.0.0.1";
-const port = Number(process.env.TEMP_PORT || 4377);
+const { apiPort: port } = config();
 if (
   !isIPv4(host) ||
   !(
