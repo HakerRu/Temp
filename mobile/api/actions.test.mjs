@@ -133,6 +133,9 @@ test("Private preferences, atomic setup, overlap and erasure", async () => {
     const {
       tracking: { today },
     } = await action(db, "anna", { op: "read" });
+    await assert.rejects(action(db, "missing", { op: "read" }), {
+      status: 403,
+    });
     const payload = {
       op: "setup",
       start: shift(today, -10),
@@ -143,6 +146,7 @@ test("Private preferences, atomic setup, overlap and erasure", async () => {
     };
     await assert.rejects(action(db, "coach", payload), { status: 403 });
     for (const override of [
+      { start: "0000-01-01", finish: null },
       { cycleDays: 365.1 },
       { cycleDays: 0 },
       { cycleDays: "29" },

@@ -1,4 +1,5 @@
-import { mobileEndpoint } from "./endpoint";
+import { post, type Session } from "./endpoint";
+import { Demo } from "./demo-session";
 import React, { useEffect, useState, useRef } from "react";
 import { registerRootComponent } from "expo";
 import {
@@ -61,16 +62,18 @@ const titles = {
   profile: "Профиль",
 };
 type Page = keyof typeof titles;
-function Screen({
-  coach,
-  token,
-  expired,
-}: {
-  coach: boolean;
-  token: string;
-  expired: () => void;
-}) {
+function Screen({ coach, session }: { coach: boolean; session: Session }) {
   const home = coach ? "coach" : "cycle";
+  const tabs = [
+    ["schedule", "calendar-outline", "Расписание"],
+    [
+      home,
+      coach ? "people-outline" : "moon-outline",
+      coach ? "Клиент" : "Мой цикл",
+    ],
+    ["chat", "chatbubbles-outline", titles.chat],
+    ["profile", "person-outline", titles.profile],
+  ] as const;
   const [page, set] = useState<Page>(home),
     [data, load] = useState<Data>(),
     [err, error] = useState(""),
@@ -94,29 +97,17 @@ function Screen({
     }
     pending.current = true;
     if (op !== "read") wait(true);
-    const timer = new AbortController(),
-      timeout = setTimeout(() => timer.abort(), 8000);
     try {
-      const response = await fetch(mobileEndpoint, {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer " + token,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+      const { ok, data: out } = await post(
+        {
           op,
           revision: revision.current,
           workout: data?.workout?.id,
           ...body,
-        }),
-        signal: timer.signal,
-      });
-      const out = await response.json();
-      if (response.status === 401) {
-        expired();
-        return;
-      }
-      if (!response.ok) {
+        },
+        session,
+      );
+      if (!ok) {
         error(out.error);
         return;
       }
@@ -129,7 +120,6 @@ function Screen({
     } catch {
       error("Нет связи с сервером. Проверьте соединение и повторите.");
     } finally {
-      clearTimeout(timeout);
       wait(false);
       pending.current = false;
     }
@@ -202,7 +192,7 @@ function Screen({
     );
     go("plan");
   }
-  const session = w ? (
+  const workoutCard = w ? (
     <Pressable
       accessibilityRole="button"
       onPress={plan}
@@ -386,7 +376,7 @@ function Screen({
                       : dates({ start: today, finish: null })
                   }
                 />
-                {session}
+                {workoutCard}
                 {w ? (
                   request
                 ) : (
@@ -441,7 +431,7 @@ function Screen({
         {page === "coach" && (
           <>
             {profile}
-            {session}
+            {workoutCard}
             {request}
             <Button title="Написать Анне" tone="quiet" on={() => go("chat")} />
             <View style={s.card}>
@@ -473,7 +463,7 @@ function Screen({
         )}
         {page === "schedule" && (
           <>
-            {session}
+            {workoutCard}
             {request}
           </>
         )}
@@ -715,126 +705,23 @@ function Screen({
           },
         ]}
       >
-        {(["schedule", home, "chat", "profile"] as const).map((p, i) => {
-          const c = p === page ? green : dim;
+        {tabs.map(([target, icon, label]) => {
+          const color = target === page ? green : dim;
           return (
             <Pressable
-              key={p}
-              onPress={() => go(p)}
+              key={target}
+              onPress={() => go(target)}
               style={{ alignItems: "center", gap: 4, flex: 1 }}
             >
-              <Ionicons
-                name={
-                  i === 0
-                    ? "calendar-outline"
-                    : i === 1
-                      ? coach
-                        ? "people-outline"
-                        : "moon-outline"
-                      : i === 2
-                        ? "chatbubbles-outline"
-                        : "person-outline"
-                }
-                size={23}
-                color={c}
-              />
-              <T size={11} color={c}>
-                {i === 1 ? (coach ? "Клиент" : "Мой цикл") : titles[p]}
+              <Ionicons name={icon} size={23} color={color} />
+              <T size={11} color={color}>
+                {label}
               </T>
             </Pressable>
           );
         })}
       </View>
     </KeyboardAvoidingView>
-  );
-}
-function Demo({ coach }: { coach: boolean }) {
-  const [token, grant] = useState("");
-  const [code, typeCode] = useState("");
-  const [message, setMessage] = useState("");
-  const [busy, wait] = useState(true);
-  const [needsCode, requireCode] = useState(false);
-  const [attempt, retry] = useState(0);
-  useEffect(() => {
-    let active = true;
-    const control = new AbortController();
-    const timeout = setTimeout(() => control.abort(), 8000);
-    async function connect() {
-      wait(true);
-      try {
-        const response = await fetch(mobileEndpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            op: "demo",
-            role: coach ? "coach" : "anna",
-            code,
-          }),
-          signal: control.signal,
-        });
-        const result = await response.json();
-        if (!active) return;
-        if (response.ok && result.token) {
-          grant(result.token);
-          typeCode("");
-          setMessage("");
-        } else {
-          requireCode(response.status === 401 || response.status === 429);
-          setMessage(result.error || "Проверьте версию сервера");
-        }
-      } catch {
-        if (active) setMessage("Нет связи с сервером");
-      } finally {
-        clearTimeout(timeout);
-        if (active) wait(false);
-      }
-    }
-    connect();
-    return () => {
-      active = false;
-      clearTimeout(timeout);
-      control.abort();
-    };
-  }, [attempt, coach]);
-  if (token)
-    return (
-      <Screen
-        coach={coach}
-        token={token}
-        expired={() => {
-          grant("");
-          retry((n) => n + 1);
-        }}
-      />
-    );
-  return (
-    <View style={{ padding: 24, gap: 16, marginTop: 48 }}>
-      {busy ? (
-        <ActivityIndicator color={green} />
-      ) : (
-        <>
-          <T size={24} bold>
-            {coach ? "Тренер" : "Клиентка"}
-          </T>
-          <T color={dim}>{message}</T>
-          {needsCode && (
-            <TextInput
-              accessibilityLabel="Код доступа"
-              secureTextEntry
-              keyboardType="number-pad"
-              value={code}
-              onChangeText={typeCode}
-              maxLength={8}
-              style={s.input}
-            />
-          )}
-          <Button
-            title={needsCode ? "Войти" : "Повторить"}
-            on={() => retry((n) => n + 1)}
-          />
-        </>
-      )}
-    </View>
   );
 }
 function App() {
@@ -864,7 +751,9 @@ function App() {
               </T>
             </Pressable>
           </View>
-          <Demo key={String(coach)} coach={coach} />
+          <Demo key={String(coach)} coach={coach}>
+            {(session) => <Screen coach={coach} session={session} />}
+          </Demo>
         </View>
       </SafeAreaView>
     </SafeAreaProvider>

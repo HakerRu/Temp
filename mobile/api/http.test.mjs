@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { mobileServer, pairingCodes } from "./http.mjs";
 
 // Exercise the boundary on a loopback-only listener, with no user data or real PINs.
-async function fixture(t, host, codes) {
+async function fixture(t, host, codes, execute = async (login) => ({ login })) {
   const server = mobileServer({
     host,
     codes,
-    execute: async (login) => ({ login }),
+    execute,
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -57,4 +57,15 @@ test("Local JSON API checks access, origin and size before accessing records", a
     origin,
   });
   assert.equal(reply.login, "anna");
+});
+
+test("Internal errors do not expose their messages or trigger a new login", async (t) => {
+  const post = await fixture(t, "127.0.0.1", null, async () => {
+    throw Object.assign(new Error("internal detail"), { status: 401 });
+  });
+  const { token } = await post({ op: "demo", role: "anna" }, 200);
+  const reply = await post({ op: "read" }, 500, {
+    Authorization: "Bearer " + token,
+  });
+  assert.deepEqual(reply, { error: "Ошибка сервера" });
 });

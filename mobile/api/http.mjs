@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { randomUUID, randomInt } from "node:crypto";
-import { check } from "./actions.mjs";
+import { check, RequestError } from "./validation.mjs";
 
 // A local two-profile demo. Never trust a client-supplied role for data calls.
 export function pairingCodes() {
@@ -29,8 +29,7 @@ export function mobileServer({ execute, host, codes }) {
         const origin = req.headers.origin;
         if (origin) {
           check(
-            local &&
-              /^http:\/\/(localhost|127\.0\.0\.1):8083$/.test(origin),
+            local && /^http:\/\/(localhost|127\.0\.0\.1):8083$/.test(origin),
             "Нет доступа",
             403,
           );
@@ -96,9 +95,7 @@ export function mobileServer({ execute, host, codes }) {
         check(login, "Войдите снова", 401);
         return reply(200, await execute(login, payload));
       } catch (error) {
-        const known = [400, 401, 403, 404, 409, 413, 415, 429].includes(
-          error.status,
-        );
+        const known = error instanceof RequestError;
         return reply(known ? error.status : 500, {
           error: known ? error.message : "Ошибка сервера",
         });
